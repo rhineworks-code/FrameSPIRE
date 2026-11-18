@@ -1,0 +1,228 @@
+import { WIDGETS, WIDGET_ORDER } from './widgets.js';
+
+const $ = (s) => document.querySelector(s);
+const stage = $('#stage');
+const isPreview = new URLSearchParams(location.search).has('preview');
+
+const S = {
+  cfg: null, cfgKey: '', sig: '', folder: undefined,
+  order: [], pos: -1, current: null, timer: null, token: 0, widgets: [],
+};
+
+// ------------------------------------------------------------------ Daten laden
+async function load() {
+  try {
+    const r = await fetch('/api/display', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    apply(await r.json());
+    setStatus(null);
+  } catch {
+    setStatus('Keine Verbindung zum Server …');
+  }
+}
+
+function apply(d) {
+  const cfgKey = JSON.stringify(d.config);
+  let reshuffle = false;
+  if (cfgKey !== S.cfgKey) {
+    reshuffle = S.cfg && S.cfg.slideshow.shuffle !== d.config.slideshow.shuffle;
+    S.cfg = d.config; S.cfgKey = cfgKey;
+    applyDisplay();
+    renderWidgets();
+  }
+  const sig = `${d.active.folder}|${d.media.map((m) => `${m.name}:${m.mtime}`).join('|')}`;
+  if (sig !== S.sig || reshuffle) {
+    const folderChanged = d.active.folder !== S.folder;
+    S.sig = sig; S.folder = d.active.folder;
+    setPlaylist(d.media, folderChanged || reshuffle);
+  }
+}
+
+function applyDisplay() {
+  const { display, slideshow } = S.cfg;
+  document.body.className = document.body.className.replace(/theme-\S+/g, '').trim() + ` theme-${display.theme || 'glass'}`;
+  document.documentElement.style.setProperty('--scale', display.widgetScale || 1);
+  document.documentElement.style.setProperty('--fade', `${slideshow.transition === 'none' ? 0 : slideshow.transitionDuration}s`);
+  checkNight();
+}
+
+// ------------------------------------------------------------------ Playlist
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+function setPlaylist(media, restart) {
+  const currentName = S.order[S.pos]?.name;
+  S.order = S.cfg.slideshow.shuffle ? shuffle([...media]) : [...media];
+  $('#empty').hidden = media.length > 0;
+  $('#admin-url').textContent = `${location.origin}/admin`;
+  if (!media.length) { clearTimeout(S.timer); S.current?.remove(); S.current = null; S.pos = -1; return; }
+  const idx = S.order.findIndex((m) => m.name === currentName);
+  if (restart || idx < 0 || !S.current) { S.pos = -1; next(); } else S.pos = idx;
+}
+
+function next(step = 1) {
+  if (!S.order.length) return;
+  const wrapped = S.pos + step >= S.order.length;
+  if (wrapped && step > 0 && S.cfg.slideshow.shuffle && S.order.length > 2) {
+    const last = S.order[S.pos];
+    shuffle(S.order);
+    if (S.order[0] === last) [S.order[0], S.order[1]] = [S.order[1], S.order[0]];
+    S.pos = 0;
+  } else {
+    S.pos = (S.pos + step + S.order.length) % S.order.length;
+  }
+  show(S.order[S.pos]);
+}
+
+function fitMode(fit, w, h) {
+  if (fit === 'cover' || fit === 'contain') return fit;
+  if (!w || !h) return 'cover';
+  const diff = Math.abs(Math.log((w / h) / (innerWidth / innerHeight)));
+  return diff < 0.28 ? 'cover' : 'contain'; // Hochkant auf Querformat → nicht beschneiden
+}
+
+function kenBurns(el, ss) {
+  const r = (a, b) => a + Math.random() * (b - a);
+  const s1 = r(1.0, 1.06), s2 = r(1.1, 1.18);
+  const [a, b] = Math.random() > 0.5 ? [s1, s2] : [s2, s1];
+  el.style.setProperty('--kb-from', `scale(${a}) translate(${r(-2, 2)}%, ${r(-2, 2)}%)`);
+  el.style.setProperty('--kb-to', `scale(${b}) translate(${r(-3, 3)}%, ${r(-3, 3)}%)`);
+  el.style.setProperty('--kb-dur', `${ss.interval + ss.transitionDuration * 2}s`);
+}
+
+async function show(item) {
+  clearTimeout(S.timer);
+  const token = ++S.token;
+  const ss = S.cfg.slideshow;
+  const slide = document.createElement('div');
+  slide.className = `slide t-${ss.transition}`;
+
+  let fg;
+  if (item.type === 'video') {
+    fg = document.createElement('video');
+    Object.assign(fg, { muted: true, playsInline: true, autoplay: true, preload: 'auto', src: item.url });
+    await new Promise((res) => { fg.onloadeddata = res; fg.onerror = res; setTimeout(res, 8000); });
+  } else {
+    fg = new Image();
+    fg.src = item.url;
+    try { await fg.decode(); } catch {
+      if (token === S.token) S.timer = setTimeout(() => next(), 500);
+      return;
+    }
+  }
+  if (token !== S.token) return;
+  fg.className = 'fg';
+
+  const mode = fitMode(ss.fit, fg.naturalWidth || fg.videoWidth, fg.naturalHeight || fg.videoHeight);
+  slide.classList.add(mode);
+  if (mode === 'contain' && ss.blurBackground && item.type === 'image') {
+    const bg = new Image(); bg.src = item.url; bg.className = 'bg'; slide.append(bg);
+  }
+  slide.append(fg);
+  if (ss.kenBurns && mode === 'cover' && item.type === 'image') { slide.classList.add('kb'); kenBurns(fg, ss); }
+
+  stage.append(slide);
+  void slide.offsetWidth; // Reflow, damit die Transition greift
+  slide.classList.add('visible');
+
+  const old = S.current;
+  S.current = slide;
+  if (old) {
+    old.classList.remove('visible');
+    old.classList.add('leaving');
+    setTimeout(() => { old.querySelector('video')?.pause(); old.remove(); }, ss.transitionDuration * 1000 + 200);
+  }
+
+  if (item.type === 'video') {
+    fg.play().catch(() => {});
+    fg.onended = () => token === S.token && next();
+    const dur = Number.isFinite(fg.duration) && fg.duration > 0 ? fg.duration + 2 : ss.interval * 3;
+    S.timer = setTimeout(() => next(), dur * 1000);
+  } else {
+    S.timer = setTimeout(() => next(), ss.interval * 1000);
+  }
+
+  const upcoming = S.order[(S.pos + 1) % S.order.length];
+  if (upcoming?.type === 'image') { const p = new Image(); p.src = upcoming.url; }
+}
+
+// ------------------------------------------------------------------ Widgets
+function renderWidgets() {
+  for (const w of S.widgets) w.destroy?.();
+  S.widgets = [];
+  document.querySelectorAll('.zone').forEach((z) => (z.innerHTML = ''));
+  let count = 0;
+  for (const key of WIDGET_ORDER) {
+    const c = S.cfg.widgets[key];
+    if (!c?.enabled || !WIDGETS[key]) continue;
+    const zone = document.querySelector(`.zone[data-pos="${c.position}"]`) || document.querySelector('.zone[data-pos="bottom-left"]');
+    const el = document.createElement('div');
+    el.className = `widget w-${key} size-${c.size || 'm'}`;
+    zone.append(el);
+    S.widgets.push(WIDGETS[key](el, c));
+    count++;
+  }
+  document.body.classList.toggle('no-widgets', count === 0);
+}
+
+// ------------------------------------------------------------------ Nachtmodus
+const toMin = (s) => { const [h, m] = String(s || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
+function checkNight() {
+  const n = S.cfg?.display?.nightMode;
+  let on = false;
+  if (n?.enabled) {
+    const now = new Date(); const m = now.getHours() * 60 + now.getMinutes();
+    const f = toMin(n.from), t = toMin(n.to);
+    on = f < t ? m >= f && m < t : m >= f || m < t;
+  }
+  $('#night').style.opacity = on ? String(n.dim ?? 0.85) : '0';
+}
+setInterval(checkNight, 30 * 1000);
+
+// ------------------------------------------------------------------ Live-Verbindung
+function connect() {
+  const es = new EventSource('/api/events');
+  es.addEventListener('hello', () => { setStatus(null); load(); });
+  es.addEventListener('update', () => load());
+  es.addEventListener('command', (e) => {
+    const { action } = JSON.parse(e.data);
+    if (action === 'next') next(1);
+    else if (action === 'prev') next(-1);
+    else if (action === 'reload') location.reload();
+  });
+  es.onerror = () => setStatus('Verbindung unterbrochen – versuche erneut …');
+}
+
+function setStatus(msg) {
+  const el = $('#status');
+  if (isPreview) return;
+  el.hidden = !msg; el.textContent = msg || '';
+}
+
+// ------------------------------------------------------------------ Bedienung
+let cursorTimer;
+addEventListener('mousemove', () => {
+  document.body.classList.add('show-cursor');
+  clearTimeout(cursorTimer);
+  cursorTimer = setTimeout(() => document.body.classList.remove('show-cursor'), 2500);
+});
+addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight' || e.key === ' ') next(1);
+  if (e.key === 'ArrowLeft') next(-1);
+  if (e.key === 'f') document.documentElement.requestFullscreen?.();
+});
+addEventListener('dblclick', () => {
+  if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {});
+});
+
+// Bildschirm wach halten (Chrome/Edge/Android)
+async function wakeLock() {
+  if (isPreview || !('wakeLock' in navigator)) return;
+  try { await navigator.wakeLock.request('screen'); } catch { /* nicht erlaubt */ }
+}
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wakeLock());
+
+// Fallback, falls SSE von einem Proxy blockiert wird
+setInterval(load, 60 * 1000);
+
+load().then(connect);
+wakeLock();

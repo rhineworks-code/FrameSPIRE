@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#000000">
+  <title>WallFrame</title>
+  <link rel="stylesheet" href="display.css">
+</head>
+<body class="theme-glass">
+  <div id="stage"></div>
+
+  <div id="empty" hidden>
+    <div class="empty-card">
+      <div class="empty-icon">🖼️</div>
+      <h1>Noch keine Bilder</h1>
+      <p>Lade Bilder in der Verwaltung hoch:<br><strong id="admin-url"></strong></p>
+    </div>
+  </div>
+
+  <div id="widgets">
+    <div class="zone" data-pos="top-left"></div>
+    <div class="zone" data-pos="top-center"></div>
+    <div class="zone" data-pos="top-right"></div>
+    <div class="zone" data-pos="middle-left"></div>
+    <div class="zone" data-pos="middle-center"></div>
+    <div class="zone" data-pos="middle-right"></div>
+    <div class="zone" data-pos="bottom-left"></div>
+    <div class="zone" data-pos="bottom-center"></div>
+    <div class="zone" data-pos="bottom-right"></div>
+  </div>
+
+  <div id="night"></div>
+  <div id="status" hidden></div>
+
+  <script type="module" src="display.js"></script>
+</body>
+</html>

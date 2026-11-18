@@ -1,0 +1,683 @@
+// WallFrame Verwaltung – Vanilla JS, keine Build-Tools nötig.
+const $ = (s, r = document) => r.querySelector(s);
+const view = $('#view');
+const main = view;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const enc = encodeURIComponent;
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hm = (min) => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
+const uid = () => Math.random().toString(36).slice(2, 10);
+const fmtBytes = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(0)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+
+const DAYS = [[1, 'Mo'], [2, 'Di'], [3, 'Mi'], [4, 'Do'], [5, 'Fr'], [6, 'Sa'], [0, 'So']];
+const DAY_NAMES = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const POSITIONS = ['top-left', 'top-center', 'top-right', 'middle-left', 'middle-center', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'];
+const POS_LABEL = { 'top-left': 'oben links', 'top-center': 'oben mittig', 'top-right': 'oben rechts', 'middle-left': 'Mitte links', 'middle-center': 'Mitte', 'middle-right': 'Mitte rechts', 'bottom-left': 'unten links', 'bottom-center': 'unten mittig', 'bottom-right': 'unten rechts' };
+const SIZES = [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß'], ['xl', 'Sehr groß']];
+const PALETTE = ['#6aa7ff', '#f5b74d', '#3ccf8e', '#c58bff', '#ff8a7a', '#52d6e0', '#ffd36a', '#9fb4ff', '#ff9fd0', '#a3e36b'];
+
+let cfg = null;
+let folders = [];
+let timers = [];
+
+// ------------------------------------------------------------------ API & Hilfen
+async function api(method, url, body) {
+  const r = await fetch('/api/admin' + url, {
+    method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = r.headers.get('content-type')?.includes('json') ? await r.json() : null;
+  if (!r.ok) throw new Error(data?.error || `${r.status} ${r.statusText}`);
+  return data;
+}
+
+function toast(msg, type = 'ok') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  $('#toasts').append(el);
+  setTimeout(() => el.remove(), type === 'error' ? 6000 : 2200);
+}
+
+const getPath = (obj, p) => p.split('.').reduce((o, k) => o?.[k], obj);
+const setPath = (obj, p, val) => {
+  const ks = p.split('.'); const last = ks.pop();
+  ks.reduce((o, k) => o[k], obj)[last] = val;
+};
+
+function folderColor(name) {
+  if (!name) return null;
+  let i = folders.findIndex((f) => f.name === name);
+  if (i < 0) i = [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7);
+  return PALETTE[Math.abs(i) % PALETTE.length];
+}
+
+// ------------------------------------------------------------------ Formular-Bausteine (data-bind = Pfad in cfg)
+const v = (p) => esc(getPath(cfg, p) ?? '');
+const chk = (p) => (getPath(cfg, p) ? 'checked' : '');
+const sw = (p, label, rerender = false) => `<label class="switch"><input type="checkbox" data-bind="${p}" ${rerender ? 'data-rerender' : ''} ${chk(p)}> ${label}</label>`;
+const sel = (p, opts, extra = '') => `<select data-bind="${p}" ${extra}>${opts.map(([val, lab]) => `<option value="${esc(val)}" ${String(getPath(cfg, p)) === String(val) ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
+const num = (p, attrs = '') => `<input type="number" data-bind="${p}" value="${v(p)}" ${attrs}>`;
+const txt = (p, attrs = '') => `<input type="text" data-bind="${p}" value="${v(p)}" ${attrs}>`;
+const time = (p) => `<input type="time" data-bind="${p}" value="${v(p)}">`;
+const date = (p) => `<input type="date" data-bind="${p}" value="${v(p)}">`;
+const range = (p, min, max, step, fmt = (x) => x) => `<div class="row" style="flex-wrap:nowrap"><input type="range" data-bind="${p}" min="${min}" max="${max}" step="${step}" value="${v(p)}" data-fmt="${esc(fmt.name || '')}"><span class="out small" style="min-width:42px">${fmt(getPath(cfg, p))}</span></div>`;
+const field = (label, input, hint = '') => `<label class="field">${label}${input}${hint ? `<span class="small muted">${hint}</span>` : ''}</label>`;
+const md2de = (s) => (s ? s.split('-').reverse().join('.') : '');
+const mdInput = (p, placeholder) => `<input type="text" class="md" data-md="${p}" value="${md2de(getPath(cfg, p))}" placeholder="${placeholder}">`;
+const posPicker = (p) => `<div class="pos-picker">${POSITIONS.map((pos) => `<button type="button" title="${POS_LABEL[pos]}" class="${getPath(cfg, p) === pos ? 'on' : ''}" data-action="set-pos" data-path="${p}" data-pos="${pos}"></button>`).join('')}</div>`;
+const folderOptions = (current, withEmpty) => {
+  const opts = folders.map((f) => [f.name, f.name]);
+  if (current && !folders.some((f) => f.name === current)) opts.unshift([current, `⚠ ${current} (fehlt)`]);
+  if (withEmpty) opts.unshift(['', withEmpty]);
+  return opts;
+};
+
+// ------------------------------------------------------------------ Speichern (automatisch, entprellt)
+const pending = new Set();
+let saveTimer;
+function scheduleSave(section) {
+  pending.add(section);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 500);
+}
+async function flush() {
+  if (!pending.size) return;
+  const body = {};
+  for (const s of pending) body[s] = cfg[s];
+  pending.clear();
+  try {
+    await api('PATCH', '/config', body);
+    toast('Gespeichert');
+    if (body.schedule && $('#timeline')) refreshTimeline();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// ------------------------------------------------------------------ Router
+const routes = { uebersicht: renderOverview, ordner: renderFolders, zeitplan: renderSchedule, widgets: renderWidgets, anzeige: renderDisplay };
+
+async function route() {
+  timers.forEach(clearInterval); timers = [];
+  const [, page = 'uebersicht', ...rest] = location.hash.split('/');
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === (routes[page] ? page : 'uebersicht')));
+  try { await (routes[page] || renderOverview)(...rest.map(decodeURIComponent)); }
+  catch (e) { view.innerHTML = `<div class="card err">Fehler: ${esc(e.message)}</div>`; }
+}
+
+async function rerender() {
+  const top = main.scrollTop;
+  await route();
+  main.scrollTop = top;
+}
+
+// ------------------------------------------------------------------ Übersicht
+const REASON = { override: 'Manuell festgelegt', rule: 'Durch eine Zeitplan-Regel', default: 'Standardordner', fallback: 'Erster verfügbarer Ordner' };
+
+async function renderOverview() {
+  const [st, prev] = await Promise.all([api('GET', '/status'), api('GET', '/schedule/preview')]);
+  folders = st.folders;
+  const active = folders.find((f) => f.name === st.active.folder);
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h1>Übersicht</h1><p>Was gerade auf deinem Rahmen läuft.</p></div>
+      <span class="badge ${st.displays ? 'live' : 'warn'}" id="st-displays">${st.displays} Anzeige${st.displays === 1 ? '' : 'n'} verbunden</span>
+    </div>
+    <div class="overview">
+      <div class="card">
+        <div class="preview-wrap" id="pv"><iframe src="/?preview=1" title="Vorschau" loading="lazy"></iframe></div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn" data-action="cmd" data-cmd="prev">◀ Zurück</button>
+          <button class="btn" data-action="cmd" data-cmd="next">Weiter ▶</button>
+          <span class="spacer"></span>
+          <button class="btn ghost" data-action="cmd" data-cmd="reload">↻ Alle Anzeigen neu laden</button>
+        </div>
+      </div>
+      <div class="card stack">
+        <div>
+          <h3>Aktiver Ordner</h3>
+          <div class="status-big" id="st-folder">${esc(st.active.folder ?? '–')}</div>
+          <div class="muted" id="st-reason">${REASON[st.active.reason] || ''}${st.active.rule ? ` · ${st.active.rule.from || '00:00'}–${st.active.rule.to || '00:00'}` : ''}</div>
+        </div>
+        ${field('Ordner festlegen', `<select data-action="override">${folderOptions(cfg.schedule.override, 'Automatisch (Zeitplan)').map(([val, lab]) => `<option value="${esc(val)}" ${(cfg.schedule.override || '') === val ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`,
+          cfg.schedule.override ? '⚠ Der Zeitplan ist pausiert, solange ein Ordner fest eingestellt ist.' : 'Der Zeitplan entscheidet automatisch.')}
+        <dl class="kv">
+          <dt>Inhalt</dt><dd>${active ? `${active.images} ${active.images === 1 ? 'Bild' : 'Bilder'} · ${active.videos} ${active.videos === 1 ? 'Video' : 'Videos'}` : '–'}</dd>
+          <dt>Ordner gesamt</dt><dd>${folders.length}</dd>
+          <dt>Regeln</dt><dd>${cfg.schedule.rules.filter((r) => r.enabled !== false).length} aktiv</dd>
+          <dt>Serverzeit</dt><dd>${new Date(st.serverTime).toLocaleString('de-DE')} (${esc(st.tz)})</dd>
+          <dt>Passwortschutz</dt><dd>${st.auth ? '✓ aktiv' : '<span class="muted">aus – ADMIN_PASSWORD setzen</span>'}</dd>
+        </dl>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="row between"><h2>Diese Woche</h2><a href="#/zeitplan" class="btn sm ghost">Zeitplan bearbeiten</a></div>
+      <div id="timeline">${timelineHTML(prev)}</div>
+    </div>`;
+
+  const pv = $('#pv');
+  const fit = () => { const f = pv.querySelector('iframe'); if (f) f.style.transform = `scale(${pv.clientWidth / 1920})`; };
+  new ResizeObserver(fit).observe(pv);
+  fit();
+
+  timers.push(setInterval(async () => {
+    try {
+      const s = await api('GET', '/status');
+      $('#st-folder').textContent = s.active.folder ?? '–';
+      $('#st-reason').textContent = REASON[s.active.reason] || '';
+      const b = $('#st-displays');
+      b.textContent = `${s.displays} Anzeige${s.displays === 1 ? '' : 'n'} verbunden`;
+      b.className = `badge ${s.displays ? 'live' : 'warn'}`;
+    } catch { /* ignorieren */ }
+  }, 10000));
+}
+
+function timelineHTML(prev) {
+  const today = ymd(new Date());
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const used = new Set();
+  const rows = prev.days.map((d) => {
+    const segs = d.segments.map((s) => {
+      const w = ((s.to - s.from) / 1440) * 100;
+      if (s.folder) used.add(s.folder);
+      const label = w > 7 ? esc(s.folder ?? '') : '';
+      return s.folder
+        ? `<div class="seg" style="width:${w}%;background:${folderColor(s.folder)}" title="${esc(s.folder)} · ${hm(s.from)}–${hm(s.to)}">${label}</div>`
+        : `<div class="seg none" style="width:${w}%" title="Kein Ordner">${w > 7 ? 'leer' : ''}</div>`;
+    }).join('');
+    const isToday = d.date === today;
+    return `<div class="tl-day ${isToday ? 'today' : ''}">${DAY_NAMES[d.weekday]}</div>
+      <div class="tl-bar">${segs}${isToday ? `<div class="now" style="left:${(nowMin / 1440) * 100}%"></div>` : ''}</div>`;
+  }).join('');
+  return `<div class="timeline">${rows}<div class="ticks"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div>
+    <div class="legend">${[...used].map((f) => `<span><i style="background:${folderColor(f)}"></i>${esc(f)}</span>`).join('')}</div>`;
+}
+
+async function refreshTimeline() {
+  try { const prev = await api('GET', '/schedule/preview'); const t = $('#timeline'); if (t) t.innerHTML = timelineHTML(prev); } catch { /* egal */ }
+}
+
+// ------------------------------------------------------------------ Ordner
+async function renderFolders(name) {
+  if (name) return renderFolder(name);
+  const st = await api('GET', '/status');
+  folders = st.folders;
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h1>Ordner &amp; Bilder</h1><p>Jeder Ordner ist eine eigene Diashow. Im Zeitplan legst du fest, wann welcher läuft.</p></div>
+      <form class="row" data-form="new-folder">
+        <input type="text" name="name" placeholder="Neuer Ordner, z. B. Urlaub 2026" required style="width:260px">
+        <button class="btn primary">+ Ordner anlegen</button>
+      </form>
+    </div>
+    <div class="folder-grid">
+      ${folders.map((f) => `
+        <a class="folder" href="#/ordner/${enc(f.name)}">
+          <div class="cover" style="${f.cover ? `background-image:url('${f.cover}')` : ''}">
+            ${f.cover ? '' : '▤'}
+            ${st.active.folder === f.name ? '<span class="badge live">läuft gerade</span>' : ''}
+          </div>
+          <div class="meta">
+            <div class="row between"><span class="name">${esc(f.name)}</span><i style="width:10px;height:10px;border-radius:3px;background:${folderColor(f.name)}"></i></div>
+            <div class="muted small">${f.images} ${f.images === 1 ? 'Bild' : 'Bilder'}${f.videos ? ` · ${f.videos} ${f.videos === 1 ? 'Video' : 'Videos'}` : ''}${f.bytes ? ` · ${fmtBytes(f.bytes)}` : ''}</div>
+          </div>
+        </a>`).join('')}
+    </div>
+    <p class="muted small" style="margin-top:20px">Tipp: Bilder lassen sich auch direkt ins Datenverzeichnis kopieren (<code>data/media/&lt;Ordner&gt;/</code>, z. B. per Netzwerkfreigabe) – sie erscheinen automatisch.</p>`;
+}
+
+async function renderFolder(name) {
+  const media = await api('GET', `/folders/${enc(name)}/media`);
+  if (!folders.length) folders = await api('GET', '/folders');
+  const isOverride = cfg.schedule.override === name;
+  view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <a href="#/ordner" class="small">← Alle Ordner</a>
+        <h1 style="margin-top:6px">${esc(name)}</h1>
+        <p>${media.filter((m) => m.type === 'image').length} Bilder · ${media.filter((m) => m.type === 'video').length} Videos</p>
+      </div>
+      <div class="row">
+        ${isOverride
+          ? '<button class="btn" data-action="resume-auto">▶ Zeitplan fortsetzen</button>'
+          : `<button class="btn primary" data-action="show-folder" data-name="${esc(name)}">Jetzt anzeigen</button>`}
+        <button class="btn danger" data-action="delete-folder" data-name="${esc(name)}">Löschen</button>
+      </div>
+    </div>
+    <div class="card">
+      <form class="row" data-form="rename-folder" data-name="${esc(name)}">
+        <input type="text" name="name" value="${esc(name)}" style="max-width:320px">
+        <button class="btn">Umbenennen</button>
+        <span class="muted small">Zeitplan-Regeln werden automatisch angepasst.</span>
+      </form>
+    </div>
+    <div class="card">
+      <div class="dropzone" id="drop">
+        <div style="font-size:26px">⇪</div>
+        <strong>Bilder oder Videos hierher ziehen</strong> oder klicken zum Auswählen<br>
+        <span class="small">JPG, PNG, WebP, GIF, AVIF, MP4, WebM</span>
+        <input type="file" id="file" multiple accept="image/*,video/mp4,video/webm" hidden>
+      </div>
+      <div class="progress" id="progress" hidden><div></div></div>
+      <div class="media-grid">
+        ${media.map((m) => `
+          <div class="media">
+            ${m.type === 'video' ? `<video src="${m.url}#t=1" preload="metadata" muted></video><span class="vid">▶ Video</span>` : `<img src="${m.url}" loading="lazy" alt="">`}
+            <div class="cap">${esc(m.name)} · ${fmtBytes(m.size)}</div>
+            <button class="del" title="Löschen" data-action="del-media" data-name="${esc(name)}" data-file="${esc(m.name)}">✕</button>
+          </div>`).join('')}
+      </div>
+      ${media.length ? '' : '<p class="muted" style="margin-top:14px;text-align:center">Dieser Ordner ist noch leer.</p>'}
+    </div>`;
+
+  const drop = $('#drop');
+  const input = $('#file');
+  drop.onclick = () => input.click();
+  input.onchange = () => input.files.length && uploadFiles(name, input.files);
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files.length) uploadFiles(name, e.dataTransfer.files); };
+}
+
+async function uploadFiles(name, fileList) {
+  const files = [...fileList];
+  const total = files.reduce((s, f) => s + f.size, 0) || 1;
+  const bar = $('#progress > div');
+  $('#progress').hidden = false;
+  let done = 0, uploaded = 0;
+  const rejected = [];
+  try {
+    for (let i = 0; i < files.length; i += 8) {
+      const batch = files.slice(i, i + 8);
+      const fd = new FormData();
+      batch.forEach((f) => fd.append('files', f, f.name));
+      const res = await new Promise((resolve, reject) => {
+        const x = new XMLHttpRequest();
+        x.open('POST', `/api/admin/folders/${enc(name)}/upload`);
+        x.upload.onprogress = (e) => { bar.style.width = `${((done + e.loaded) / total) * 100}%`; };
+        x.onload = () => {
+          let d = null; try { d = JSON.parse(x.responseText); } catch { /* */ }
+          x.status < 300 ? resolve(d) : reject(new Error(d?.error || x.statusText));
+        };
+        x.onerror = () => reject(new Error('Netzwerkfehler beim Hochladen'));
+        x.send(fd);
+      });
+      done += batch.reduce((s, f) => s + f.size, 0);
+      uploaded += res.uploaded.length;
+      rejected.push(...res.rejected);
+    }
+    toast(`${uploaded} Datei${uploaded === 1 ? '' : 'en'} hochgeladen`);
+  } catch (e) { toast(e.message, 'error'); }
+  if (rejected.length) toast(`Übersprungen (Format nicht unterstützt): ${rejected.join(', ')}`, 'error');
+  renderFolder(name);
+}
+
+// ------------------------------------------------------------------ Zeitplan
+const PRESETS = {
+  blank: { days: [1, 2, 3, 4, 5, 6, 0], from: '00:00', to: '00:00' },
+  workdays: { days: [1, 2, 3, 4, 5], from: '00:00', to: '00:00' },
+  weekend: { days: [6, 0], from: '00:00', to: '00:00' },
+  evening: { days: [1, 2, 3, 4, 5, 6, 0], from: '18:00', to: '23:00' },
+  season: { days: [1, 2, 3, 4, 5, 6, 0], from: '00:00', to: '00:00', dateFrom: '12-01', dateTo: '12-26' },
+};
+
+async function renderSchedule() {
+  const [list, prev] = await Promise.all([api('GET', '/folders'), api('GET', '/schedule/preview')]);
+  folders = list;
+  const s = cfg.schedule;
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h1>Zeitplan</h1><p>Regeln werden von oben nach unten geprüft – die erste passende gewinnt. Passt keine, läuft der Standardordner.</p></div>
+    </div>
+    ${s.override ? `<div class="card row between" style="border-color:rgba(245,183,77,.4)"><span><span class="badge warn">Pausiert</span> Ordner <strong>${esc(s.override)}</strong> ist manuell fest eingestellt.</span><button class="btn" data-action="resume-auto">▶ Zeitplan fortsetzen</button></div>` : ''}
+    <div class="card">
+      <div class="fields" style="max-width:520px">
+        ${field('Standardordner', sel('schedule.defaultFolder', folderOptions(s.defaultFolder), 'data-rerender'), 'Läuft immer dann, wenn keine Regel greift.')}
+      </div>
+    </div>
+    <div class="row" style="margin:22px 0 12px">
+      <h2 style="margin:0">Regeln</h2><span class="spacer"></span>
+      <button class="btn sm" data-action="add-rule" data-preset="workdays">+ Werktage</button>
+      <button class="btn sm" data-action="add-rule" data-preset="weekend">+ Wochenende</button>
+      <button class="btn sm" data-action="add-rule" data-preset="evening">+ Abends</button>
+      <button class="btn sm" data-action="add-rule" data-preset="season">+ Saison</button>
+      <button class="btn sm primary" data-action="add-rule" data-preset="blank">+ Regel</button>
+    </div>
+    <div class="stack">
+      ${s.rules.length ? s.rules.map(ruleHTML).join('') : '<div class="empty-state">Noch keine Regeln. Beispiel: „Familie“ am Wochenende, „Natur“ werktags, „Weihnachten“ vom 01.12. bis 26.12.</div>'}
+    </div>
+    <div class="card" style="margin-top:22px">
+      <h2>Vorschau dieser Woche</h2>
+      <div id="timeline">${timelineHTML(prev)}</div>
+    </div>`;
+}
+
+function ruleHTML(r, i) {
+  const p = `schedule.rules.${i}`;
+  return `
+    <div class="rule ${r.enabled === false ? 'off' : ''}">
+      <div class="prio">
+        <button class="btn icon sm ghost" data-action="rule-move" data-i="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''} title="Höher priorisieren">▲</button>
+        <span>${i + 1}</span>
+        <button class="btn icon sm ghost" data-action="rule-move" data-i="${i}" data-dir="1" ${i === cfg.schedule.rules.length - 1 ? 'disabled' : ''} title="Niedriger priorisieren">▼</button>
+      </div>
+      <div class="body">
+        ${field(`<span><i class="dot" style="background:${folderColor(r.folder)}"></i>Ordner</span>`, sel(`${p}.folder`, folderOptions(r.folder, r.folder ? null : '– wählen –'), 'data-rerender'))}
+        ${field('Wochentage', `<div class="chips">${DAYS.map(([d, l]) => `<button type="button" class="chip ${r.days?.includes(d) ? 'on' : ''}" data-action="toggle-day" data-i="${i}" data-day="${d}">${l}</button>`).join('')}</div>`)}
+        ${field('Von', time(`${p}.from`))}
+        ${field('Bis', time(`${p}.to`), r.from === r.to ? 'ganzer Tag' : '')}
+        ${field('Zeitraum (optional)', `<div class="row" style="flex-wrap:nowrap">${mdInput(`${p}.dateFrom`, 'TT.MM')}<span class="muted">bis</span>${mdInput(`${p}.dateTo`, 'TT.MM')}</div>`, 'jährlich, z. B. 01.12 – 26.12')}
+      </div>
+      <div class="actions">
+        ${sw(`${p}.enabled`, '', true)}
+        <button class="btn icon sm danger" data-action="rule-del" data-i="${i}" title="Regel löschen">🗑</button>
+      </div>
+    </div>`;
+}
+
+// ------------------------------------------------------------------ Widgets
+const TEMPLATES = {
+  ics: () => ({ name: 'Kalender', url: '', color: PALETTE[cfg.widgets.calendar.icsUrls.length % PALETTE.length], enabled: true }),
+  local: () => ({ id: uid(), title: '', date: ymd(new Date()), time: '', yearly: false, showAge: false }),
+  countdown: () => ({ title: '', date: ymd(new Date(Date.now() + 7 * 864e5)), yearly: false }),
+};
+
+function widgetCard(key, icon, title, content) {
+  const on = cfg.widgets[key]?.enabled;
+  return `
+    <div class="card widget-card ${on ? '' : 'off'}">
+      <div class="head">
+        <div class="title"><span class="ico">${icon}</span>${title}</div>
+        ${sw(`widgets.${key}.enabled`, 'Aktiv', true)}
+      </div>
+      <div class="content">
+        <div class="row" style="gap:22px;align-items:flex-end;margin-bottom:16px">
+          ${field('Position', posPicker(`widgets.${key}.position`))}
+          <div style="width:150px">${field('Größe', sel(`widgets.${key}.size`, SIZES))}</div>
+        </div>
+        ${content}
+      </div>
+    </div>`;
+}
+
+async function renderWidgets() {
+  const w = cfg.widgets;
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Widgets</h1><p>Was über den Bildern eingeblendet wird. Änderungen erscheinen sofort auf allen Anzeigen.</p></div></div>
+    <div class="cols-2">
+      <div class="cards">
+        ${widgetCard('clock', '🕒', 'Uhr', `
+          <div class="stack">
+            ${sw('widgets.clock.showSeconds', 'Sekunden anzeigen')}
+            ${sw('widgets.clock.showDate', 'Datum anzeigen')}
+            ${sw('widgets.clock.showYear', 'Jahr im Datum')}
+            ${sw('widgets.clock.showGreeting', 'Begrüßung („Guten Morgen“ …)')}
+          </div>`)}
+
+        ${widgetCard('weather', '⛅', 'Wetter', `
+          <p>Standort: <strong>${esc(w.weather.locationName)}</strong> <span class="muted small">(${Number(w.weather.lat).toFixed(2)}, ${Number(w.weather.lon).toFixed(2)})</span></p>
+          <form class="row" data-form="geo">
+            <input type="search" name="q" placeholder="Ort suchen, z. B. Hamburg" style="flex:1">
+            <button class="btn">Suchen</button>
+          </form>
+          <div class="results" id="geo-results"></div>
+          <div class="fields" style="margin-top:14px">
+            ${field('Anzeigename', txt('widgets.weather.locationName'))}
+            ${field('Vorhersage (Tage)', num('widgets.weather.forecastDays', 'min="0" max="6"'))}
+          </div>
+          <p class="muted small" style="margin-top:10px">Daten von Open-Meteo – kostenlos, kein API-Schlüssel nötig.</p>`)}
+
+        ${widgetCard('note', '📝', 'Notiz / Text', `
+          ${field('Text', `<textarea data-bind="widgets.note.text" rows="3">${v('widgets.note.text')}</textarea>`, 'Zeilenumbrüche werden übernommen.')}`)}
+      </div>
+
+      <div class="cards">
+        ${widgetCard('calendar', '📅', 'Kalender', `
+          <div class="stack">${sw('widgets.calendar.showMonth', 'Monatsübersicht anzeigen')}</div>
+          <div class="fields" style="margin-top:12px">
+            ${field('Tage im Voraus', num('widgets.calendar.daysAhead', 'min="1" max="60"'))}
+            ${field('Max. Termine', num('widgets.calendar.maxEvents', 'min="0" max="20"'), '0 = keine Liste')}
+          </div>
+          <hr>
+          <h3>Kalender-Abos (iCal / ICS)</h3>
+          <p class="muted small">Google, Nextcloud, iCloud, Outlook … – die geheime iCal-Adresse eintragen.</p>
+          <div class="list-edit">
+            ${w.calendar.icsUrls.map((c, i) => `
+              <div class="item">
+                <input type="color" data-bind="widgets.calendar.icsUrls.${i}.color" value="${esc(c.color || '#6aa7ff')}">
+                <input type="text" data-bind="widgets.calendar.icsUrls.${i}.name" value="${esc(c.name)}" placeholder="Name" style="width:120px">
+                <input type="url" data-bind="widgets.calendar.icsUrls.${i}.url" value="${esc(c.url)}" placeholder="https://… .ics" style="flex:1">
+                <button class="btn icon sm danger" data-action="list-del" data-list="widgets.calendar.icsUrls" data-i="${i}">✕</button>
+              </div>`).join('')}
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button class="btn sm" data-action="list-add" data-list="widgets.calendar.icsUrls" data-tpl="ics">+ Kalender-Abo</button>
+            <button class="btn sm ghost" data-action="cal-test">Testen</button>
+            <span id="cal-test" class="small"></span>
+          </div>
+          <hr>
+          <h3>Eigene Termine &amp; Geburtstage</h3>
+          <div class="list-edit">
+            ${w.calendar.localEvents.map((e, i) => `
+              <div class="ev-item">
+                <input type="text" data-bind="widgets.calendar.localEvents.${i}.title" value="${esc(e.title)}" placeholder="Titel, z. B. Geburtstag Oma">
+                <input type="date" data-bind="widgets.calendar.localEvents.${i}.date" value="${esc(e.date)}">
+                <input type="time" data-bind="widgets.calendar.localEvents.${i}.time" value="${esc(e.time)}" title="leer = ganztägig">
+                <button class="btn icon sm danger" data-action="list-del" data-list="widgets.calendar.localEvents" data-i="${i}">✕</button>
+                <div class="opts">
+                  <label class="switch small"><input type="checkbox" data-bind="widgets.calendar.localEvents.${i}.yearly" data-rerender ${e.yearly ? 'checked' : ''}> jährlich wiederholen</label>
+                  ${e.yearly ? `<label class="switch small"><input type="checkbox" data-bind="widgets.calendar.localEvents.${i}.showAge" ${e.showAge ? 'checked' : ''}> Alter anzeigen</label>` : ''}
+                  <span class="muted small">Uhrzeit leer = ganztägig</span>
+                </div>
+              </div>`).join('')}
+          </div>
+          <button class="btn sm" style="margin-top:8px" data-action="list-add" data-list="widgets.calendar.localEvents" data-tpl="local">+ Termin</button>`)}
+
+        ${widgetCard('countdown', '⏳', 'Countdown', `
+          <div class="list-edit">
+            ${w.countdown.items.map((c, i) => `
+              <div class="item">
+                <input type="text" data-bind="widgets.countdown.items.${i}.title" value="${esc(c.title)}" placeholder="z. B. Urlaub" style="flex:1">
+                <input type="date" data-bind="widgets.countdown.items.${i}.date" value="${esc(c.date)}" style="width:150px">
+                <label class="switch small"><input type="checkbox" data-bind="widgets.countdown.items.${i}.yearly" ${c.yearly ? 'checked' : ''}> jährlich</label>
+                <button class="btn icon sm danger" data-action="list-del" data-list="widgets.countdown.items" data-i="${i}">✕</button>
+              </div>`).join('')}
+          </div>
+          <button class="btn sm" style="margin-top:8px" data-action="list-add" data-list="widgets.countdown.items" data-tpl="countdown">+ Countdown</button>`)}
+      </div>
+    </div>`;
+}
+
+// ------------------------------------------------------------------ Diashow & Anzeige
+const pct = (x) => `${Math.round(Number(x) * 100)} %`;
+const fac = (x) => `${Number(x).toFixed(2)}×`;
+const FORMATTERS = { pct, fac };
+
+async function renderDisplay() {
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Diashow &amp; Anzeige</h1><p>Übergänge, Darstellung und Nachtmodus.</p></div></div>
+    <div class="cols-2">
+      <div class="card">
+        <h2>Diashow</h2>
+        <div class="fields">
+          ${field('Anzeigedauer (Sekunden)', num('slideshow.interval', 'min="3" max="3600"'))}
+          ${field('Übergang', sel('slideshow.transition', [['fade', 'Überblenden'], ['zoom', 'Zoom'], ['slide', 'Schieben'], ['none', 'Keiner']]))}
+          ${field('Übergangsdauer (s)', num('slideshow.transitionDuration', 'min="0" max="5" step="0.1"'))}
+          ${field('Bildanpassung', sel('slideshow.fit', [['smart', 'Automatisch'], ['cover', 'Füllen (beschneiden)'], ['contain', 'Einpassen (ganz)']]), 'Automatisch: Hochkant-Bilder werden nicht beschnitten.')}
+        </div>
+        <div class="stack" style="margin-top:16px">
+          ${sw('slideshow.shuffle', 'Zufällige Reihenfolge')}
+          ${sw('slideshow.kenBurns', 'Ken-Burns-Effekt (langsamer Zoom & Schwenk)')}
+          ${sw('slideshow.blurBackground', 'Unscharfer Hintergrund bei eingepassten Bildern')}
+        </div>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <h2>Darstellung</h2>
+          <div class="fields">
+            ${field('Widget-Stil', sel('display.theme', [['glass', 'Glas (Milchglas)'], ['minimal', 'Minimal (nur Schatten)'], ['solid', 'Dunkle Kacheln']]))}
+            ${field('Widget-Skalierung', range('display.widgetScale', 0.6, 1.8, 0.05, fac))}
+          </div>
+        </div>
+        <div class="card">
+          <div class="row between"><h2 style="margin:0">Nachtmodus</h2>${sw('display.nightMode.enabled', 'Aktiv')}</div>
+          <p class="muted small" style="margin-top:8px">Dunkelt den Bildschirm in diesem Zeitraum ab (z. B. für das Schlafzimmer).</p>
+          <div class="fields">
+            ${field('Von', time('display.nightMode.from'))}
+            ${field('Bis', time('display.nightMode.to'))}
+            ${field('Abdunkelung', range('display.nightMode.dim', 0.3, 1, 0.05, pct), '100 % = komplett schwarz')}
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ------------------------------------------------------------------ Ereignisse
+view.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!el.dataset.bind) return;
+  let val;
+  if (el.type === 'checkbox') val = el.checked;
+  else if (el.type === 'number' || el.type === 'range') { if (el.value === '') return; val = Number(el.value); }
+  else val = el.value;
+  setPath(cfg, el.dataset.bind, val);
+  if (el.type === 'range') { const out = el.parentElement.querySelector('.out'); if (out) out.textContent = (FORMATTERS[el.dataset.fmt] || String)(val); }
+  scheduleSave(el.dataset.bind.split('.')[0]);
+});
+
+view.addEventListener('change', async (e) => {
+  const el = e.target;
+  if ('rerender' in el.dataset) { rerender(); return; }
+  if (el.dataset.md) {
+    const m = el.value.trim().match(/^(\d{1,2})\.(\d{1,2})\.?$/);
+    if (el.value.trim() && !m) { toast('Bitte als TT.MM eingeben, z. B. 01.12', 'error'); return; }
+    setPath(cfg, el.dataset.md, m ? `${pad(m[2])}-${pad(m[1])}` : null);
+    scheduleSave('schedule');
+  }
+  if (el.dataset.action === 'override') setOverride(el.value || null);
+});
+
+view.addEventListener('submit', async (e) => {
+  const form = e.target;
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(form));
+  try {
+    if (form.dataset.form === 'new-folder') {
+      await api('POST', '/folders', { name: data.name });
+      toast(`Ordner „${data.name}“ angelegt`);
+      location.hash = `#/ordner/${enc(data.name.trim())}`;
+    } else if (form.dataset.form === 'rename-folder') {
+      const from = form.dataset.name;
+      const res = await api('PATCH', `/folders/${enc(from)}`, { name: data.name });
+      cfg = await api('GET', '/config');
+      toast('Umbenannt');
+      location.hash = `#/ordner/${enc(res.name)}`;
+    } else if (form.dataset.form === 'geo') {
+      const results = await api('GET', `/geocode?q=${enc(data.q)}`);
+      $('#geo-results').innerHTML = results.length
+        ? results.map((r, i) => `<button type="button" data-action="geo-pick" data-i="${i}">${esc(r.name)} <span class="muted small">${esc([r.region, r.country].filter(Boolean).join(', '))}</span></button>`).join('')
+        : '<span class="muted small">Nichts gefunden.</span>';
+      $('#geo-results').results = results;
+    }
+  } catch (err) { toast(err.message, 'error'); }
+});
+
+async function setOverride(folder) {
+  try {
+    await api('POST', '/override', { folder });
+    cfg.schedule.override = folder;
+    toast(folder ? `„${folder}“ wird jetzt angezeigt` : 'Zeitplan aktiv');
+    rerender();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+const ACTIONS = {
+  async cmd(el) {
+    const r = await api('POST', '/command', { action: el.dataset.cmd });
+    toast(r.displays ? `Befehl an ${r.displays} Anzeige(n) gesendet` : 'Keine Anzeige verbunden', r.displays ? 'ok' : 'error');
+  },
+  'show-folder': (el) => setOverride(el.dataset.name),
+  'resume-auto': () => setOverride(null),
+  async 'delete-folder'(el) {
+    if (!confirm(`Ordner „${el.dataset.name}“ mit allen Dateien endgültig löschen?`)) return;
+    await api('DELETE', `/folders/${enc(el.dataset.name)}`);
+    cfg = await api('GET', '/config');
+    toast('Ordner gelöscht');
+    location.hash = '#/ordner';
+  },
+  async 'del-media'(el) {
+    if (!confirm(`„${el.dataset.file}“ löschen?`)) return;
+    await api('DELETE', `/folders/${enc(el.dataset.name)}/media/${enc(el.dataset.file)}`);
+    el.closest('.media').remove();
+    toast('Gelöscht');
+  },
+  'add-rule'(el) {
+    const preset = PRESETS[el.dataset.preset] || PRESETS.blank;
+    const folder = folders.find((f) => f.name !== cfg.schedule.defaultFolder)?.name || folders[0]?.name || '';
+    cfg.schedule.rules.push({ id: uid(), enabled: true, folder, dateFrom: null, dateTo: null, ...structuredClone(preset) });
+    scheduleSave('schedule'); rerender();
+  },
+  'rule-move'(el) {
+    const i = Number(el.dataset.i), j = i + Number(el.dataset.dir);
+    const r = cfg.schedule.rules;
+    if (j < 0 || j >= r.length) return;
+    [r[i], r[j]] = [r[j], r[i]];
+    scheduleSave('schedule'); rerender();
+  },
+  'rule-del'(el) {
+    if (!confirm('Regel löschen?')) return;
+    cfg.schedule.rules.splice(Number(el.dataset.i), 1);
+    scheduleSave('schedule'); rerender();
+  },
+  'toggle-day'(el) {
+    const r = cfg.schedule.rules[Number(el.dataset.i)];
+    const d = Number(el.dataset.day);
+    r.days = r.days?.includes(d) ? r.days.filter((x) => x !== d) : [...(r.days || []), d];
+    el.classList.toggle('on');
+    scheduleSave('schedule');
+  },
+  'set-pos'(el) {
+    setPath(cfg, el.dataset.path, el.dataset.pos);
+    el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el));
+    scheduleSave('widgets');
+  },
+  'geo-pick'(el) {
+    const r = $('#geo-results').results[Number(el.dataset.i)];
+    Object.assign(cfg.widgets.weather, { lat: r.lat, lon: r.lon, locationName: r.name });
+    scheduleSave('widgets'); rerender();
+  },
+  'list-add'(el) {
+    getPath(cfg, el.dataset.list).push(TEMPLATES[el.dataset.tpl]());
+    scheduleSave(el.dataset.list.split('.')[0]); rerender();
+  },
+  'list-del'(el) {
+    getPath(cfg, el.dataset.list).splice(Number(el.dataset.i), 1);
+    scheduleSave(el.dataset.list.split('.')[0]); rerender();
+  },
+  async 'cal-test'() {
+    await flush();
+    const out = $('#cal-test');
+    out.textContent = 'Lade …';
+    const r = await fetch('/api/calendar').then((x) => x.json());
+    out.innerHTML = `${r.events.length} Termine gefunden${r.errors.length ? ` · <span class="err">${r.errors.map((e) => `${esc(e.source)}: ${esc(e.error)}`).join('; ')}</span>` : ' ✓'}`;
+  },
+};
+
+view.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el || el.tagName === 'SELECT' || !ACTIONS[el.dataset.action]) return;
+  e.preventDefault();
+  try { await ACTIONS[el.dataset.action](el); } catch (err) { toast(err.message, 'error'); }
+});
+
+addEventListener('beforeunload', () => { if (pending.size) flush(); });
+addEventListener('hashchange', async () => { await flush(); route(); });
+
+// ------------------------------------------------------------------ Start
+(async () => {
+  cfg = await api('GET', '/config');
+  const st = await api('GET', '/status');
+  folders = st.folders;
+  $('#foot-meta').textContent = `v${st.version} · ${st.tz}`;
+  route();
+})();
