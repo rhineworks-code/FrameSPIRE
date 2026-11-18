@@ -14,7 +14,7 @@ import {
 } from './src/storage.js';
 import { resolveActive, weekPreview } from './src/schedule.js';
 import { getWeather, geocode } from './src/weather.js';
-import { getEvents } from './src/calendar.js';
+import { getEvents, refreshFeeds, feedStatus } from './src/calendar.js';
 import { requireAdmin, authEnabled } from './src/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -52,6 +52,18 @@ setInterval(async () => {
     lastActive = folder;
   } catch (e) { console.warn('[zeitplan]', e.message); }
 }, 15_000).unref();
+
+// Kalender-Wächter: prüft die Abos im eingestellten Takt und schickt Änderungen sofort an die Anzeigen.
+setInterval(async () => {
+  const cal = getConfig().widgets.calendar;
+  if (!cal.enabled || !cal.icsUrls?.length) return;
+  try {
+    if (await refreshFeeds(cal)) {
+      console.log('[kalender] Änderung erkannt – Anzeigen werden aktualisiert');
+      broadcast('calendar', {});
+    }
+  } catch (e) { console.warn('[kalender]', e.message); }
+}, 30_000).unref();
 
 // ---------------------------------------------------------------- Öffentliche Routen (Anzeige)
 app.get('/healthz', (req, res) => res.json({ ok: true, version: pkg.version }));
@@ -145,6 +157,16 @@ admin.post('/command', (req, res) => {
   if (!['next', 'prev', 'reload'].includes(action)) throw new HttpError(400, 'Unbekannter Befehl');
   broadcast('command', { action });
   res.json({ ok: true, displays: clients.size });
+});
+
+admin.get('/calendar/status', (req, res) => res.json(feedStatus(getConfig().widgets.calendar)));
+
+admin.post('/calendar/sync', async (req, res) => {
+  const cal = getConfig().widgets.calendar;
+  await refreshFeeds(cal, { force: true });
+  broadcast('calendar', {});
+  const data = await getEvents(cal);
+  res.json({ feeds: feedStatus(cal), events: data.events.length, errors: data.errors });
 });
 
 admin.get('/geocode', async (req, res) => {

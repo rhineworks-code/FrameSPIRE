@@ -2,23 +2,60 @@
 // plus lokale Termine/Geburtstage aus der Admin-Oberfläche.
 import ical from 'node-ical';
 
-const cache = new Map();
-const TTL = 10 * 60 * 1000;
+import crypto from 'node:crypto';
 
-async function fetchIcs(rawUrl) {
-  const url = rawUrl.trim().replace(/^webcal:\/\//i, 'https://');
-  const hit = cache.get(url);
-  if (hit && Date.now() - hit.t < TTL) return hit.data;
+// Pro Feed: geparste Daten, Prüfsumme, ETag/Last-Modified für bedingte Abrufe und Status
+const feeds = new Map();
+export const DEFAULT_REFRESH_MIN = 2;
+
+const normUrl = (u) => u.trim().replace(/^webcal:\/\//i, 'https://');
+const maxAgeOf = (cfg) => Math.max(1, Number(cfg.refreshMinutes) || DEFAULT_REFRESH_MIN) * 60 * 1000;
+
+/** Holt einen Feed, wenn er älter als maxAge ist. Liefert { data, changed }. */
+async function fetchIcs(rawUrl, maxAge, force = false) {
+  const url = normUrl(rawUrl);
+  const f = feeds.get(url) || {};
+  if (!force && f.data && Date.now() - f.t < maxAge) return { data: f.data, changed: false };
   try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'WallFrame/0.1' } });
+    const headers = { 'User-Agent': 'WallFrame/0.1', 'Cache-Control': 'no-cache', Pragma: 'no-cache' };
+    if (f.etag && !force) headers['If-None-Match'] = f.etag;
+    if (f.lastModified && !force) headers['If-Modified-Since'] = f.lastModified;
+    const r = await fetch(url, { signal: AbortSignal.timeout(15000), headers });
+    if (r.status === 304 && f.data) {
+      feeds.set(url, { ...f, t: Date.now(), syncedAt: Date.now(), error: null });
+      return { data: f.data, changed: false };
+    }
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const data = ical.sync.parseICS(await r.text());
-    cache.set(url, { t: Date.now(), data });
-    return data;
+    const body = await r.text();
+    const hash = crypto.createHash('sha1').update(body).digest('hex');
+    const changed = !!f.hash && f.hash !== hash;
+    const data = hash === f.hash ? f.data : ical.sync.parseICS(body);
+    feeds.set(url, {
+      data, hash, t: Date.now(), syncedAt: Date.now(), error: null,
+      changedAt: changed || !f.hash ? Date.now() : f.changedAt,
+      etag: r.headers.get('etag'), lastModified: r.headers.get('last-modified'),
+    });
+    return { data, changed };
   } catch (e) {
-    if (hit) return hit.data;
+    feeds.set(url, { ...f, t: f.data ? f.t : 0, error: e.message, failedAt: Date.now() });
+    if (f.data) return { data: f.data, changed: false };
     throw e;
   }
+}
+
+const activeSources = (cfg) => (cfg.icsUrls || []).filter((s) => s?.url && s.enabled !== false);
+
+/** Aktualisiert alle Feeds (fällige oder erzwungen). true, wenn sich ein Kalender geändert hat. */
+export async function refreshFeeds(cfg, { force = false } = {}) {
+  const results = await Promise.allSettled(activeSources(cfg).map((s) => fetchIcs(s.url, maxAgeOf(cfg), force)));
+  return results.some((r) => r.status === 'fulfilled' && r.value.changed);
+}
+
+export function feedStatus(cfg) {
+  return activeSources(cfg).map((s) => {
+    const f = feeds.get(normUrl(s.url)) || {};
+    return { name: s.name || 'Kalender', syncedAt: f.syncedAt || null, changedAt: f.changedAt || null, error: f.error || null };
+  });
 }
 
 const text = (v) => (v && typeof v === 'object' ? v.val : v) ?? '';
@@ -87,7 +124,7 @@ export async function getEvents(cfg, now = new Date()) {
   const events = [];
   const errors = [];
   await Promise.all((cfg.icsUrls || []).filter((s) => s?.url && s.enabled !== false).map(async (src) => {
-    try { expand(await fetchIcs(src.url), from, to, src, events); }
+    try { expand((await fetchIcs(src.url, maxAgeOf(cfg))).data, from, to, src, events); }
     catch (e) { errors.push({ source: src.name || src.url, error: e.message }); }
   }));
   expandLocal(cfg.localEvents, from, to, events);

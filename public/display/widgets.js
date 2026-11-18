@@ -121,14 +121,15 @@ function calendar(el, c) {
     }
     el.innerHTML = html;
   };
-  const stopRender = every(60 * 1000, render);
-  const stopFetch = every(10 * 60 * 1000, async () => {
+  const fetchNow = async () => {
     try {
       const r = await fetch('/api/calendar', { cache: 'no-store' });
       if (r.ok) { data = await r.json(); render(); }
     } catch { /* später erneut */ }
-  });
-  return { destroy: () => { stopRender(); stopFetch(); } };
+  };
+  const stopRender = every(60 * 1000, render);
+  const stopFetch = every(Math.max(1, Number(c.refreshMinutes) || 2) * 60 * 1000, fetchNow);
+  return { destroy: () => { stopRender(); stopFetch(); }, refresh: fetchNow, key: 'calendar' };
 }
 
 // ------------------------------------------------------------------ Countdown

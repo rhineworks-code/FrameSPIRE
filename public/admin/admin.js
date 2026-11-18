@@ -536,6 +536,7 @@ async function renderWidgets() {
           <div class="fields" style="margin-top:12px">
             ${field('Tage im Voraus', num('widgets.calendar.daysAhead', 'min="1" max="60"'))}
             ${field('Max. Termine', num('widgets.calendar.maxEvents', 'min="0" max="20"'), '0 = keine Liste')}
+            ${field('Abos prüfen alle (Min.)', num('widgets.calendar.refreshMinutes', 'min="1" max="60"'), 'Änderungen erscheinen sofort danach auf der Anzeige')}
           </div>
           <hr>
           <h3>Kalender-Abos (iCal / ICS)</h3>
@@ -551,9 +552,9 @@ async function renderWidgets() {
           </div>
           <div class="row" style="margin-top:8px">
             <button class="btn sm" data-action="list-add" data-list="widgets.calendar.icsUrls" data-tpl="ics">+ Kalender-Abo</button>
-            <button class="btn sm ghost" data-action="cal-test">Testen</button>
-            <span id="cal-test" class="small"></span>
+            <button class="btn sm ghost" data-action="cal-test">⟳ Jetzt synchronisieren</button>
           </div>
+          <div id="cal-test" class="small" style="margin-top:8px"></div>
           <hr>
           <h3>Eigene Termine &amp; Geburtstage</h3>
           <div class="list-edit">
@@ -585,6 +586,17 @@ async function renderWidgets() {
           <button class="btn sm" style="margin-top:8px" data-action="list-add" data-list="widgets.countdown.items" data-tpl="countdown">+ Countdown</button>`)}
       </div>
     </div>`;
+  showFeedStatus();
+}
+
+const clock = (t) => (t ? new Date(t).toLocaleTimeString('de-DE') : '–');
+function feedStatusHTML(feeds) {
+  return feeds.map((f) => `<div>${esc(f.name)}: ${f.error ? `<span class="err">${esc(f.error)}</span>` : `zuletzt geprüft ${clock(f.syncedAt)}${f.changedAt ? ` · letzte Änderung ${clock(f.changedAt)}` : ''}`}</div>`).join('');
+}
+async function showFeedStatus() {
+  const out = $('#cal-test');
+  if (!out || !cfg.widgets.calendar.icsUrls.length) return;
+  try { out.innerHTML = feedStatusHTML(await api('GET', '/calendar/status')); } catch { /* egal */ }
 }
 
 // ------------------------------------------------------------------ Diashow & Anzeige
@@ -796,12 +808,16 @@ const ACTIONS = {
     getPath(cfg, el.dataset.list).splice(Number(el.dataset.i), 1);
     scheduleSave(el.dataset.list.split('.')[0]); rerender();
   },
-  async 'cal-test'() {
+  async 'cal-test'(el) {
     await flush();
+    el.disabled = true;
     const out = $('#cal-test');
-    out.textContent = 'Lade …';
-    const r = await fetch('/api/calendar').then((x) => x.json());
-    out.innerHTML = `${r.events.length} Termine gefunden${r.errors.length ? ` · <span class="err">${r.errors.map((e) => `${esc(e.source)}: ${esc(e.error)}`).join('; ')}</span>` : ' ✓'}`;
+    out.textContent = 'Synchronisiere …';
+    try {
+      const r = await api('POST', '/calendar/sync');
+      out.innerHTML = feedStatusHTML(r.feeds) + `<div>${r.events} Termine im Kalender – Anzeigen wurden aktualisiert ✓</div>`;
+    } catch (e) { out.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    el.disabled = false;
   },
 };
 

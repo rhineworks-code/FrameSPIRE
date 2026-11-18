@@ -31,7 +31,7 @@ export const DEFAULT_CONFIG = {
   widgets: {
     clock: { enabled: true, position: 'bottom-left', size: 'l', showSeconds: false, showDate: true, showGreeting: false },
     weather: { enabled: true, position: 'top-right', size: 'm', locationName: 'Berlin', lat: 52.52, lon: 13.405, forecastDays: 4 },
-    calendar: { enabled: true, position: 'top-left', size: 'm', showMonth: true, daysAhead: 7, maxEvents: 6, icsUrls: [], localEvents: [] },
+    calendar: { enabled: true, position: 'top-left', size: 'm', showMonth: true, daysAhead: 7, maxEvents: 6, refreshMinutes: 2, icsUrls: [], localEvents: [] },
     countdown: { enabled: false, position: 'bottom-right', size: 'm', items: [] },
     note: { enabled: false, position: 'bottom-center', size: 'm', text: 'Willkommen zu Hause!' },
   },

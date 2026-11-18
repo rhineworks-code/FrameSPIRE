@@ -189,6 +189,7 @@ function connect() {
   const es = new EventSource('/api/events');
   es.addEventListener('hello', () => { setStatus(null); load(); });
   es.addEventListener('update', () => load());
+  es.addEventListener('calendar', () => S.widgets.forEach((w) => w.key === 'calendar' && w.refresh?.()));
   es.addEventListener('command', (e) => {
     const { action } = JSON.parse(e.data);
     if (action === 'next') next(1);
