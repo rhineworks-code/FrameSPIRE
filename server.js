@@ -4,11 +4,14 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-import { initStore, getConfig, updateConfig, touch, onChange, getVersion, newId, deepMerge, MEDIA_DIR, DATA_DIR } from './src/store.js';
+import { initStore, getConfig, updateConfig, touch, onChange, getVersion, newId, deepMerge, DATA_DIR } from './src/store.js';
 import {
-  listFolders, listFolderNames, listMedia, folderPath, folderExists, safeName, safeFileName,
-  mediaType, uniqueFileName, HttpError,
+  listFolders, listFolderNames, listMedia, folderPath, filePath, folderExists, safeName, safeFileName,
+  mediaType, uniqueFileName, clearMediaCache, HttpError,
 } from './src/media.js';
+import {
+  applyStorage, testStorage, storageStatus, startStorageWatchdog, isReadOnly, fixOwner, SMB_VERSIONS,
+} from './src/storage.js';
 import { resolveActive, weekPreview } from './src/schedule.js';
 import { getWeather, geocode } from './src/weather.js';
 import { getEvents } from './src/calendar.js';
@@ -20,6 +23,7 @@ const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 200);
 const pkg = JSON.parse(await fs.readFile(path.join(__dirname, 'package.json'), 'utf8'));
 
 await initStore();
+try { await applyStorage(); } catch (e) { console.warn('[speicher] Start ohne Bilder-Speicher:', e.message); }
 
 const app = express();
 app.disable('x-powered-by');
@@ -31,7 +35,9 @@ function broadcast(event, data) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of clients) res.write(msg);
 }
+onChange(() => clearMediaCache());
 onChange((version) => broadcast('update', { version }));
+startStorageWatchdog(touch);
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 25_000).unref();
 
 // Zeitplan-Wächter: wechselt der aktive Ordner (Uhrzeit/Wochentag), werden alle Anzeigen benachrichtigt.
@@ -58,6 +64,7 @@ app.get('/api/display', async (req, res) => {
   res.json({
     version: getVersion(),
     active: { folder: active.folder, reason: active.reason, ruleId: active.rule?.id ?? null },
+    storage: { ok: storageStatus().ok, error: storageStatus().error, mode: storageStatus().mode },
     media,
     config: { slideshow: cfg.slideshow, display: cfg.display, widgets: { ...cfg.widgets, calendar } },
   });
@@ -77,13 +84,29 @@ app.get('/api/events', (req, res) => {
   req.on('close', () => clients.delete(res));
 });
 
-app.use('/media', express.static(MEDIA_DIR, { maxAge: '1h', dotfiles: 'ignore' }));
+app.get('/media/:folder/*file', (req, res, next) => {
+  const full = filePath(req.params.folder, [].concat(req.params.file).join('/'));
+  if (!mediaType(full)) throw new HttpError(404, 'Nicht gefunden');
+  res.sendFile(full, { maxAge: '1h' }, (err) => err && next(err.code === 'ENOENT' ? new HttpError(404, 'Nicht gefunden') : err));
+});
 
 // ---------------------------------------------------------------- Verwaltung (API)
 const admin = express.Router();
 admin.use(requireAdmin);
 
-admin.get('/config', (req, res) => res.json(getConfig()));
+// SMB-Passwort verlässt den Server nie
+function publicConfig(cfg) {
+  const c = structuredClone(cfg);
+  c.storage.smb.passwordSet = !!c.storage.smb.password;
+  c.storage.smb.password = '';
+  return c;
+}
+const requireWritable = (req, res, next) => {
+  if (isReadOnly()) throw new HttpError(403, 'Der Speicher ist auf „nur lesen“ gestellt.');
+  next();
+};
+
+admin.get('/config', (req, res) => res.json(publicConfig(getConfig())));
 
 admin.patch('/config', async (req, res) => {
   const patch = {};
@@ -93,7 +116,7 @@ admin.patch('/config', async (req, res) => {
   // IDs für neue Regeln/Termine vergeben
   for (const r of patch.schedule?.rules ?? []) r.id ||= newId();
   for (const e of patch.widgets?.calendar?.localEvents ?? []) e.id ||= newId();
-  res.json(await updateConfig((c) => deepMerge(c, patch)));
+  res.json(publicConfig(await updateConfig((c) => deepMerge(c, patch))));
 });
 
 admin.get('/status', async (req, res) => {
@@ -102,6 +125,7 @@ admin.get('/status', async (req, res) => {
   const active = resolveActive(cfg, folders.map((f) => f.name));
   res.json({
     version: pkg.version, displays: clients.size, auth: authEnabled, dataDir: DATA_DIR,
+    storage: storageStatus(), readOnly: isReadOnly(),
     active: { folder: active.folder, reason: active.reason, rule: active.rule ?? null },
     folders, serverTime: new Date().toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
@@ -128,19 +152,60 @@ admin.get('/geocode', async (req, res) => {
   res.json(q.length < 2 ? [] : await geocode(q));
 });
 
+// ---- Speicherort
+function buildStorage(body = {}) {
+  const cur = getConfig().storage;
+  const mode = ['local', 'smb', 'path'].includes(body.mode) ? body.mode : cur.mode;
+  const str = (v, max = 300) => String(v ?? '').trim().slice(0, max);
+  const smbIn = body.smb || {};
+  const smb = {
+    host: str(smbIn.host ?? cur.smb.host), share: str(smbIn.share ?? cur.smb.share), path: str(smbIn.path ?? cur.smb.path),
+    username: str(smbIn.username ?? cur.smb.username, 120), domain: str(smbIn.domain ?? cur.smb.domain, 120),
+    version: SMB_VERSIONS.includes(smbIn.version) ? smbIn.version : cur.smb.version,
+    // leeres Passwortfeld = bisheriges behalten; clearPassword = bewusst entfernen
+    password: smbIn.clearPassword ? '' : (smbIn.password ? String(smbIn.password) : cur.smb.password),
+  };
+  return {
+    mode, smb,
+    readOnly: body.readOnly ?? cur.readOnly,
+    recursive: body.recursive ?? cur.recursive,
+    path: str(body.path ?? cur.path) || '/mnt/network',
+  };
+}
+
+admin.get('/storage', (req, res) => {
+  res.json({ config: publicConfig(getConfig()).storage, status: storageStatus(), root: process.getuid?.() === 0 });
+});
+
+admin.post('/storage/test', async (req, res) => res.json(await testStorage(buildStorage(req.body))));
+
+admin.post('/storage', async (req, res) => {
+  const next = buildStorage(req.body);
+  try {
+    await applyStorage({ ...getConfig(), storage: next });
+  } catch (e) {
+    await applyStorage().catch(() => {}); // vorherigen Speicher wiederherstellen
+    throw new HttpError(400, e.message);
+  }
+  await updateConfig((c) => { c.storage = next; });
+  console.log(`[speicher] ${storageStatus().label}`);
+  res.json({ ok: true, status: storageStatus() });
+});
+
 // ---- Ordner
 admin.get('/folders', async (req, res) => res.json(await listFolders()));
 
-admin.post('/folders', async (req, res) => {
+admin.post('/folders', requireWritable, async (req, res) => {
   const name = safeName(req.body?.name);
   if (!name) throw new HttpError(400, 'Ungültiger Ordnername (keine / \\ : * ? " < > |)');
   if (await folderExists(name)) throw new HttpError(409, 'Ordner existiert bereits');
   await fs.mkdir(folderPath(name));
+  await fixOwner(folderPath(name));
   touch();
   res.status(201).json({ name });
 });
 
-admin.patch('/folders/:name', async (req, res) => {
+admin.patch('/folders/:name', requireWritable, async (req, res) => {
   const from = req.params.name;
   const to = safeName(req.body?.name);
   if (!(await folderExists(from))) throw new HttpError(404, 'Ordner nicht gefunden');
@@ -155,7 +220,7 @@ admin.patch('/folders/:name', async (req, res) => {
   res.json({ name: to });
 });
 
-admin.delete('/folders/:name', async (req, res) => {
+admin.delete('/folders/:name', requireWritable, async (req, res) => {
   const name = req.params.name;
   if (!(await folderExists(name))) throw new HttpError(404, 'Ordner nicht gefunden');
   await fs.rm(folderPath(name), { recursive: true, force: true });
@@ -166,7 +231,7 @@ admin.delete('/folders/:name', async (req, res) => {
 // ---- Medien
 admin.get('/folders/:name/media', async (req, res) => {
   if (!(await folderExists(req.params.name))) throw new HttpError(404, 'Ordner nicht gefunden');
-  res.json(await listMedia(req.params.name));
+  res.json(await listMedia(req.params.name, { fresh: true }));
 });
 
 const upload = multer({
@@ -189,18 +254,18 @@ const upload = multer({
   },
 });
 
-admin.post('/folders/:name/upload', async (req, res, next) => {
+admin.post('/folders/:name/upload', requireWritable, async (req, res, next) => {
   if (!(await folderExists(req.params.name))) throw new HttpError(404, 'Ordner nicht gefunden');
   next();
-}, upload.array('files'), (req, res) => {
+}, upload.array('files'), async (req, res) => {
+  for (const f of req.files || []) await fixOwner(f.path);
   touch();
   res.json({ uploaded: (req.files || []).map((f) => f.filename), rejected: req.rejected || [] });
 });
 
-admin.delete('/folders/:name/media/:file', async (req, res) => {
-  const dir = folderPath(req.params.name);
-  const file = path.join(dir, path.basename(req.params.file));
-  if (!file.startsWith(dir + path.sep)) throw new HttpError(400, 'Ungültiger Dateiname');
+admin.delete('/folders/:name/media/*file', requireWritable, async (req, res) => {
+  const file = filePath(req.params.name, [].concat(req.params.file).join('/'));
+  if (!mediaType(file)) throw new HttpError(400, 'Keine Mediendatei');
   await fs.rm(file);
   touch();
   res.json({ ok: true });
@@ -225,4 +290,5 @@ app.listen(PORT, () => {
   console.log(`  Anzeige:    http://localhost:${PORT}/`);
   console.log(`  Verwaltung: http://localhost:${PORT}/admin/${authEnabled ? '  (passwortgeschützt)' : ''}`);
   console.log(`  Daten:      ${DATA_DIR}`);
+  console.log(`  Bilder:     ${storageStatus().label}${storageStatus().ok ? '' : ' – FEHLER: ' + storageStatus().error}`);
 });

@@ -1,7 +1,7 @@
 FROM node:22-alpine
 
-# tzdata: korrekte Ortszeit für Zeitplan & Uhr · su-exec: Rechte für /data setzen, dann als "node" laufen
-RUN apk add --no-cache tzdata su-exec
+# tzdata: korrekte Ortszeit für Zeitplan & Uhr · cifs-utils: SMB-/Samba-Freigaben einbinden
+RUN apk add --no-cache tzdata cifs-utils
 
 WORKDIR /app
 ENV NODE_ENV=production \
@@ -16,7 +16,7 @@ COPY server.js ./
 COPY src ./src
 COPY public ./public
 COPY docker-entrypoint.sh /usr/local/bin/
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data && chown node:node /data
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data /mnt/network
 
 VOLUME /data
 EXPOSE 8060

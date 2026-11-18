@@ -5,6 +5,7 @@ Selbst gehosteter digitaler Bilderrahmen für die Wand – läuft als Docker-Con
 ## Funktionen
 
 - **Ordner als Diashows**: beliebig viele Ordner mit Bildern (JPG, PNG, WebP, GIF, AVIF) und Videos (MP4, WebM).
+- **Speicherort wählbar**: lokal im Container, direkt von einer **SMB-/Samba-Freigabe** (Synology, QNAP, TrueNAS, Windows, Fritz!Box) oder aus einem beliebigen eingebundenen Pfad – umschaltbar in der Verwaltung.
 - **Ordner manuell festlegen**: ein Klick auf „Jetzt anzeigen“ – oder automatisch per Zeitplan.
 - **Wochenplan**: Regeln nach Wochentag, Uhrzeit (auch über Mitternacht) und optional jährlichem Zeitraum (z. B. 01.12.–26.12. → „Weihnachten“). Die erste passende Regel gewinnt; sonst läuft der Standardordner. Eine Wochenvorschau zeigt, wann was läuft.
 - **Widgets**, frei auf einem 3×3-Raster platzierbar, in vier Größen:
@@ -29,22 +30,37 @@ docker compose up -d --build
 - Anzeige: `http://<server>:8060/`
 - Verwaltung: `http://<server>:8060/admin/`
 
-## Daten
+## Speicherort der Bilder
 
-Alles liegt im Volume `./data`:
+In der Verwaltung unter **Speicherort** wählbar. Jeder Unterordner wird in WallFrame zu einem eigenen Ordner (Diashow).
+
+| Modus | Wo liegen die Bilder? | Voraussetzung |
+|---|---|---|
+| **Lokal** | `data/media/<Ordner>/` im Docker-Volume | – |
+| **Netzwerk (SMB)** | Samba-/Windows-Freigabe, z. B. `//192.168.1.10/photo/WallFrame` | `cap_add: SYS_ADMIN, DAC_READ_SEARCH` (in `docker-compose.yml` bereits gesetzt) |
+| **Eigener Pfad** | Beliebiger Pfad im Container, z. B. `/mnt/network` | Volume in `docker-compose.yml` einbinden |
+
+**Netzwerk (SMB)**: Server, Freigabe, optional Unterordner, Benutzer und Passwort eintragen → „Verbindung testen“ → „Übernehmen“. Der Container bindet die Freigabe selbst ein und verbindet sich automatisch neu, wenn der NAS neu startet. Fehler werden verständlich angezeigt (falsches Passwort, Freigabe nicht gefunden, Server nicht erreichbar, falsche SMB-Version).
+
+**Optionen** (für Netzwerk und eigenen Pfad):
+- *Nur lesen*: WallFrame lädt nichts hoch und löscht nichts – die Bilder werden direkt am NAS gepflegt. Empfehlung: einen eigenen NAS-Benutzer nur mit Leserechten anlegen.
+- *Unterordner einbeziehen*: Ordner „Urlaub“ zeigt auch alle Bilder aus „Urlaub/2024“, „Urlaub/2025“ … (praktisch für bestehende Foto-Archive).
+
+Systemordner wie `@eaDir` (Synology-Vorschaubilder), `#recycle` oder `$RECYCLE.BIN` werden automatisch ignoriert.
+
+**Ohne erweiterte Rechte** (z. B. wenn `cap_add` nicht erlaubt ist): Freigabe über Docker einbinden und „Eigener Pfad“ wählen – Beispiel als Kommentar in `docker-compose.yml` (CIFS-Volume oder bereits auf dem Host gemounteter Ordner). Dann können `cap_add` und `security_opt` entfernt werden.
+
+## Daten
 
 ```
 data/
-├── config.json          # Einstellungen (Zeitplan, Widgets, Diashow)
-└── media/
-    ├── Allgemein/       # jeder Unterordner = ein Ordner in der Verwaltung
-    ├── Wochenende/
-    └── Weihnachten/
+├── config.json          # Einstellungen (Zeitplan, Widgets, Diashow, Speicherort; Rechte 600)
+└── media/               # Bilder im Modus „Lokal“
+    ├── Allgemein/
+    └── Wochenende/
 ```
 
-Bilder können auch direkt dort hineinkopiert werden (z. B. über eine Synology- oder SMB-Freigabe) – sie erscheinen innerhalb einer Minute auf dem Rahmen. Für passende Dateirechte `PUID`/`PGID` auf den Besitzer der Freigabe setzen.
-
-**Backup:** einfach den Ordner `data/` sichern.
+Das SMB-Passwort liegt nur in `config.json` und wird nie an Browser ausgeliefert. **Backup:** einfach den Ordner `data/` sichern.
 
 ## Umgebungsvariablen
 
@@ -54,7 +70,7 @@ Bilder können auch direkt dort hineinkopiert werden (z. B. über eine Synology-
 | `ADMIN_PASSWORD` | leer | Passwort für `/admin` (leer = kein Schutz) |
 | `ADMIN_USER` | `admin` | Benutzername für `/admin` |
 | `MAX_UPLOAD_MB` | `200` | Maximale Größe pro hochgeladener Datei |
-| `PUID` / `PGID` | `1000` | Benutzer-/Gruppen-ID für Dateien in `data/` |
+| `PUID` / `PGID` | `1000` | Besitzer neu angelegter Dateien (lokal und auf SMB-Freigaben) |
 | `PORT` | `8060` | Port im Container |
 
 Die Anzeige (`/`) ist absichtlich ohne Passwort erreichbar, damit Kiosk-Geräte ohne Login starten können. Die iCal-Adressen bleiben serverseitig und werden nicht an die Anzeige ausgeliefert. WallFrame ist für das Heimnetz gedacht – von außen nur über VPN oder einen Reverse-Proxy mit Anmeldung freigeben.

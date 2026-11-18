@@ -43,7 +43,7 @@ main { padding: 28px 34px 60px; overflow: auto; min-width: 0; }
 /* ------------------------------------------------------------ Formulare */
 label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 500; }
 .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
-input[type=text], input[type=number], input[type=time], input[type=date], input[type=url], input[type=search], select, textarea {
+input[type=text], input[type=number], input[type=time], input[type=date], input[type=url], input[type=search], input[type=password], select, textarea {
   background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; font: inherit; min-width: 0; width: 100%;
 }
 input[type=color] { width: 38px; height: 34px; padding: 2px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); }
@@ -171,3 +171,17 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 
 .ev-item { display: grid; grid-template-columns: 1fr 150px 110px auto; gap: 8px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
 .ev-item .opts { grid-column: 1 / -1; display: flex; gap: 16px; align-items: center; }
+
+/* ------------------------------------------------------------ Speicherort */
+.mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.mode { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; cursor: pointer; color: var(--text); font: inherit; transition: .15s; }
+.mode:hover { border-color: #3a4560; }
+.mode.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(106,167,255,.15); background: #172034; }
+.mode .m-ico { font-size: 22px; }
+.mode .m-title { font-weight: 650; margin: 6px 0 4px; display: flex; gap: 8px; align-items: center; }
+.mode .m-desc { color: var(--muted); font-size: 12.5px; }
+.test-result { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; }
+.test-result.ok { background: rgba(60,207,142,.1); border: 1px solid rgba(60,207,142,.3); }
+.test-result.bad { background: rgba(242,98,107,.1); border: 1px solid rgba(242,98,107,.35); }
+.badge.bad { background: rgba(242,98,107,.14); color: var(--danger); border-color: rgba(242,98,107,.35); }
+code { background: var(--bg); border: 1px solid var(--line); padding: 1px 5px; border-radius: 5px; font-size: 12px; }

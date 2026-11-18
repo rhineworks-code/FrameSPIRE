@@ -4,10 +4,16 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || '/data');
-export const MEDIA_DIR = path.join(DATA_DIR, 'media');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 
 export const DEFAULT_CONFIG = {
+  storage: {
+    mode: 'local',             // local | smb | path
+    readOnly: false,           // bei Netzwerkspeicher: nichts hochladen/löschen
+    recursive: false,          // Bilder aus Unterordnern einbeziehen (z. B. Foto-Archiv nach Jahren)
+    smb: { host: '', share: '', path: '', username: '', password: '', domain: '', version: '3.0' },
+    path: '/mnt/network',
+  },
   slideshow: {
     interval: 20,              // Sekunden pro Bild
     transition: 'fade',        // fade | zoom | slide | none
@@ -52,7 +58,7 @@ let version = Date.now();
 const listeners = new Set();
 
 export async function initStore() {
-  await fs.mkdir(MEDIA_DIR, { recursive: true });
+  await fs.mkdir(DATA_DIR, { recursive: true });
   try {
     const raw = JSON.parse(await fs.readFile(CONFIG_FILE, 'utf8'));
     config = deepMerge(DEFAULT_CONFIG, raw);
@@ -61,13 +67,11 @@ export async function initStore() {
     config = structuredClone(DEFAULT_CONFIG);
     await persist();
   }
-  const entries = (await fs.readdir(MEDIA_DIR, { withFileTypes: true })).filter((e) => e.isDirectory());
-  if (!entries.length) await fs.mkdir(path.join(MEDIA_DIR, config.schedule.defaultFolder), { recursive: true });
 }
 
 async function persist() {
   const tmp = CONFIG_FILE + '.tmp';
-  await fs.writeFile(tmp, JSON.stringify(config, null, 2));
+  await fs.writeFile(tmp, JSON.stringify(config, null, 2), { mode: 0o600 }); // enthält ggf. SMB-Passwort
   await fs.rename(tmp, CONFIG_FILE);
 }
 

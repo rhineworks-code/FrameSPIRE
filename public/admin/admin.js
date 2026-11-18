@@ -20,6 +20,8 @@ const PALETTE = ['#6aa7ff', '#f5b74d', '#3ccf8e', '#c58bff', '#ff8a7a', '#52d6e0
 let cfg = null;
 let folders = [];
 let timers = [];
+let storageDraft = null;
+const readOnly = () => cfg.storage.mode !== 'local' && cfg.storage.readOnly;
 
 // ------------------------------------------------------------------ API & Hilfen
 async function api(method, url, body) {
@@ -94,7 +96,7 @@ async function flush() {
 }
 
 // ------------------------------------------------------------------ Router
-const routes = { uebersicht: renderOverview, ordner: renderFolders, zeitplan: renderSchedule, widgets: renderWidgets, anzeige: renderDisplay };
+const routes = { uebersicht: renderOverview, ordner: renderFolders, speicher: renderStorage, zeitplan: renderSchedule, widgets: renderWidgets, anzeige: renderDisplay };
 
 async function route() {
   timers.forEach(clearInterval); timers = [];
@@ -142,6 +144,7 @@ async function renderOverview() {
           cfg.schedule.override ? '⚠ Der Zeitplan ist pausiert, solange ein Ordner fest eingestellt ist.' : 'Der Zeitplan entscheidet automatisch.')}
         <dl class="kv">
           <dt>Inhalt</dt><dd>${active ? `${active.images} ${active.images === 1 ? 'Bild' : 'Bilder'} · ${active.videos} ${active.videos === 1 ? 'Video' : 'Videos'}` : '–'}</dd>
+          <dt>Speicherort</dt><dd>${st.storage.ok ? esc(st.storage.label) : `<span class="err">${esc(st.storage.label)} – ${esc(st.storage.error)}</span>`}</dd>
           <dt>Ordner gesamt</dt><dd>${folders.length}</dd>
           <dt>Regeln</dt><dd>${cfg.schedule.rules.filter((r) => r.enabled !== false).length} aktiv</dd>
           <dt>Serverzeit</dt><dd>${new Date(st.serverTime).toLocaleString('de-DE')} (${esc(st.tz)})</dd>
@@ -204,12 +207,15 @@ async function renderFolders(name) {
   folders = st.folders;
   view.innerHTML = `
     <div class="page-head">
-      <div><h1>Ordner &amp; Bilder</h1><p>Jeder Ordner ist eine eigene Diashow. Im Zeitplan legst du fest, wann welcher läuft.</p></div>
-      <form class="row" data-form="new-folder">
+      <div><h1>Ordner &amp; Bilder</h1><p>Jeder Ordner ist eine eigene Diashow. Im Zeitplan legst du fest, wann welcher läuft.</p>
+        <p class="small"><a href="#/speicher"><span class="badge ${st.storage.ok ? '' : 'bad'}">⛁ ${esc(st.storage.label)}${readOnly() ? ' · nur lesen' : ''}</span></a></p></div>
+      ${readOnly() ? '' : `<form class="row" data-form="new-folder">
         <input type="text" name="name" placeholder="Neuer Ordner, z. B. Urlaub 2026" required style="width:260px">
         <button class="btn primary">+ Ordner anlegen</button>
-      </form>
+      </form>`}
     </div>
+    ${st.storage.ok ? '' : `<div class="card test-result bad" style="margin-bottom:16px">Speicher nicht erreichbar: ${esc(st.storage.error)} – <a href="#/speicher">Speicherort prüfen</a></div>`}
+    ${st.storage.ok && !folders.length ? '<div class="empty-state" style="margin-bottom:16px">Keine Ordner gefunden. Jeder Unterordner im Speicher wird hier zu einem eigenen Ordner.</div>' : ''}
     <div class="folder-grid">
       ${folders.map((f) => `
         <a class="folder" href="#/ordner/${enc(f.name)}">
@@ -223,7 +229,7 @@ async function renderFolders(name) {
           </div>
         </a>`).join('')}
     </div>
-    <p class="muted small" style="margin-top:20px">Tipp: Bilder lassen sich auch direkt ins Datenverzeichnis kopieren (<code>data/media/&lt;Ordner&gt;/</code>, z. B. per Netzwerkfreigabe) – sie erscheinen automatisch.</p>`;
+    <p class="muted small" style="margin-top:20px">Tipp: Bilder lassen sich auch direkt in den Speicher kopieren (jeder Unterordner = ein Ordner) – sie erscheinen nach spätestens einer Minute.</p>`;
 }
 
 async function renderFolder(name) {
@@ -241,36 +247,39 @@ async function renderFolder(name) {
         ${isOverride
           ? '<button class="btn" data-action="resume-auto">▶ Zeitplan fortsetzen</button>'
           : `<button class="btn primary" data-action="show-folder" data-name="${esc(name)}">Jetzt anzeigen</button>`}
-        <button class="btn danger" data-action="delete-folder" data-name="${esc(name)}">Löschen</button>
+        ${readOnly() ? '' : `<button class="btn danger" data-action="delete-folder" data-name="${esc(name)}">Löschen</button>`}
       </div>
     </div>
+    ${readOnly() ? `<div class="card muted small">⛁ Der Speicher ist auf „nur lesen“ gestellt – Bilder werden direkt auf der Freigabe verwaltet. <a href="#/speicher">Ändern</a></div>` : `
     <div class="card">
       <form class="row" data-form="rename-folder" data-name="${esc(name)}">
         <input type="text" name="name" value="${esc(name)}" style="max-width:320px">
         <button class="btn">Umbenennen</button>
         <span class="muted small">Zeitplan-Regeln werden automatisch angepasst.</span>
       </form>
-    </div>
+    </div>`}
     <div class="card">
-      <div class="dropzone" id="drop">
+      ${readOnly() ? '' : `<div class="dropzone" id="drop">
         <div style="font-size:26px">⇪</div>
         <strong>Bilder oder Videos hierher ziehen</strong> oder klicken zum Auswählen<br>
         <span class="small">JPG, PNG, WebP, GIF, AVIF, MP4, WebM</span>
         <input type="file" id="file" multiple accept="image/*,video/mp4,video/webm" hidden>
       </div>
-      <div class="progress" id="progress" hidden><div></div></div>
+      <div class="progress" id="progress" hidden><div></div></div>`}
       <div class="media-grid">
-        ${media.map((m) => `
+        ${media.slice(0, 500).map((m) => `
           <div class="media">
             ${m.type === 'video' ? `<video src="${m.url}#t=1" preload="metadata" muted></video><span class="vid">▶ Video</span>` : `<img src="${m.url}" loading="lazy" alt="">`}
             <div class="cap">${esc(m.name)} · ${fmtBytes(m.size)}</div>
-            <button class="del" title="Löschen" data-action="del-media" data-name="${esc(name)}" data-file="${esc(m.name)}">✕</button>
+            ${readOnly() ? '' : `<button class="del" title="Löschen" data-action="del-media" data-name="${esc(name)}" data-file="${esc(m.name)}">✕</button>`}
           </div>`).join('')}
       </div>
+      ${media.length > 500 ? `<p class="muted small" style="margin-top:12px">Zeige 500 von ${media.length} Dateien.</p>` : ''}
       ${media.length ? '' : '<p class="muted" style="margin-top:14px;text-align:center">Dieser Ordner ist noch leer.</p>'}
     </div>`;
 
   const drop = $('#drop');
+  if (!drop) return;
   const input = $('#file');
   drop.onclick = () => input.click();
   input.onchange = () => input.files.length && uploadFiles(name, input.files);
@@ -310,6 +319,96 @@ async function uploadFiles(name, fileList) {
   } catch (e) { toast(e.message, 'error'); }
   if (rejected.length) toast(`Übersprungen (Format nicht unterstützt): ${rejected.join(', ')}`, 'error');
   renderFolder(name);
+}
+
+// ------------------------------------------------------------------ Speicherort
+const MODES = [
+  ['local', '💾', 'Lokal', 'Im Datenverzeichnis des Containers (<code>data/media</code>). Hochladen über die Weboberfläche.'],
+  ['smb', '🖧', 'Netzwerk (SMB)', 'Samba-/Windows-Freigabe, z. B. Synology, QNAP, TrueNAS, Fritz!Box. Der Container bindet sie selbst ein.'],
+  ['path', '📁', 'Eigener Pfad', 'Ordner, den Docker bzw. der Host bereits eingebunden hat, z. B. <code>/mnt/network</code>.'],
+];
+let storageStatusCache = null;
+
+async function renderStorage() {
+  const res = await api('GET', '/storage');
+  storageDraft = structuredClone(res.config);
+  storageStatusCache = res.status;
+  storageStatusCache.isRoot = res.root;
+  drawStorage();
+}
+
+function drawStorage(testHTML = '') {
+  const d = storageDraft;
+  const st = storageStatusCache;
+  const sb = (p, attrs = '') => `<input type="text" data-sbind="${p}" value="${esc(getPath(d, p) ?? '')}" ${attrs}>`;
+  const ssw = (p, label) => `<label class="switch"><input type="checkbox" data-sbind="${p}" ${getPath(d, p) ? 'checked' : ''}> ${label}</label>`;
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h1>Speicherort</h1><p>Wo liegen die Bilder? Jeder Unterordner wird in WallFrame zu einem eigenen Ordner.</p></div>
+      <span class="badge ${st.ok ? 'live' : 'bad'}">${st.ok ? 'Verbunden' : 'Fehler'}</span>
+    </div>
+    <div class="card">
+      <div class="row between">
+        <div><h3>Aktuell</h3><div style="font-weight:600">${esc(st.label)}</div>
+        ${st.ok ? `<div class="muted small">Pfad im Container: <code>${esc(st.root || '')}</code></div>` : `<div class="err">${esc(st.error)}</div>`}</div>
+      </div>
+    </div>
+
+    <h2 style="margin:22px 0 12px">Speicherort wählen</h2>
+    <div class="mode-grid">
+      ${MODES.map(([m, ico, title, desc]) => `
+        <button type="button" class="mode ${d.mode === m ? 'on' : ''}" data-action="storage-mode" data-mode="${m}">
+          <div class="m-ico">${ico}</div>
+          <div class="m-title">${title} ${st.mode === m ? '<span class="badge">aktiv</span>' : ''}</div>
+          <div class="m-desc">${desc}</div>
+        </button>`).join('')}
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      ${d.mode === 'smb' ? `
+        <h2>SMB-Freigabe</h2>
+        <div class="fields">
+          ${field('Server (IP oder Hostname)', sb('smb.host', 'placeholder="192.168.1.10"'))}
+          ${field('Freigabe', sb('smb.share', 'placeholder="Fotos"'))}
+          ${field('Unterordner (optional)', sb('smb.path', 'placeholder="WallFrame"'), 'leer = ganze Freigabe')}
+          ${field('Benutzername', sb('smb.username', 'autocomplete="off" placeholder="leer = Gast"'))}
+          ${field('Passwort', `<input type="password" data-spass autocomplete="new-password" placeholder="${d.smb.passwordSet ? '•••••••• (unverändert)' : ''}">`,
+            d.smb.passwordSet ? '<a href="#" data-action="clear-pass">Gespeichertes Passwort entfernen</a>' : '')}
+          ${field('Domäne / Arbeitsgruppe', sb('smb.domain', 'placeholder="optional"'))}
+          ${field('SMB-Version', `<select data-sbind="smb.version">${['3.1.1', '3.0', '2.1', '2.0', '1.0'].map((v) => `<option ${d.smb.version === v ? 'selected' : ''}>${v}</option>`).join('')}</select>`, '3.0 passt fast immer')}
+        </div>
+        <p class="muted small" style="margin-top:12px">Beispiel Synology: Server <code>192.168.1.10</code>, Freigabe <code>photo</code>, Unterordner <code>WallFrame</code>. Tipp: einen eigenen NAS-Benutzer nur mit Leserechten anlegen.</p>
+        ${st.isRoot === false ? '<p class="err">Hinweis: Der Server läuft nicht als root – SMB-Einbindung ist so nicht möglich.</p>' : ''}
+      ` : ''}
+      ${d.mode === 'path' ? `
+        <h2>Eigener Pfad</h2>
+        <div class="fields" style="max-width:520px">${field('Pfad im Container', sb('path', 'placeholder="/mnt/network"'), 'In docker-compose.yml als Volume einbinden, z. B. <code>/mnt/nas/Fotos:/mnt/network:ro</code>')}</div>
+      ` : ''}
+      ${d.mode === 'local' ? `
+        <h2>Lokal</h2>
+        <p class="muted">Die Bilder liegen im Docker-Volume unter <code>data/media/&lt;Ordner&gt;/</code>. Upload, Umbenennen und Löschen laufen über diese Oberfläche.</p>
+      ` : ''}
+      <div class="stack" style="margin-top:16px">
+        ${d.mode !== 'local' ? ssw('readOnly', 'Nur lesen – WallFrame lädt nichts hoch und löscht nichts (Bilder werden direkt am NAS verwaltet)') : ''}
+        ${ssw('recursive', 'Unterordner einbeziehen – z. B. Ordner „Urlaub“ zeigt auch „Urlaub/2024“, „Urlaub/2025“ …')}
+      </div>
+      <hr>
+      <div class="row">
+        <button class="btn" data-action="storage-test">Verbindung testen</button>
+        <button class="btn primary" data-action="storage-save">Übernehmen</button>
+        <span class="muted small">Ordnernamen im Zeitplan bleiben erhalten – gleich benannte Ordner im neuen Speicher werden automatisch verwendet.</span>
+      </div>
+      <div id="storage-test">${testHTML}</div>
+    </div>`;
+}
+
+function storagePayload() {
+  const pass = $('[data-spass]')?.value;
+  const body = structuredClone(storageDraft);
+  delete body.smb.passwordSet;
+  body.smb.password = pass || '';
+  body.smb.clearPassword = !!storageDraft.smb.clearPassword;
+  return body;
 }
 
 // ------------------------------------------------------------------ Zeitplan
@@ -535,6 +634,7 @@ async function renderDisplay() {
 // ------------------------------------------------------------------ Ereignisse
 view.addEventListener('input', (e) => {
   const el = e.target;
+  if (el.dataset.sbind) { setPath(storageDraft, el.dataset.sbind, el.type === 'checkbox' ? el.checked : el.value); return; }
   if (!el.dataset.bind) return;
   let val;
   if (el.type === 'checkbox') val = el.checked;
@@ -547,6 +647,7 @@ view.addEventListener('input', (e) => {
 
 view.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.dataset.sbind) { setPath(storageDraft, el.dataset.sbind, el.type === 'checkbox' ? el.checked : el.value); return; }
   if ('rerender' in el.dataset) { rerender(); return; }
   if (el.dataset.md) {
     const m = el.value.trim().match(/^(\d{1,2})\.(\d{1,2})\.?$/);
@@ -592,6 +693,47 @@ async function setOverride(folder) {
 }
 
 const ACTIONS = {
+  'storage-mode'(el) {
+    const pass = $('[data-spass]')?.value;
+    storageDraft.mode = el.dataset.mode;
+    drawStorage();
+    if (pass && $('[data-spass]')) $('[data-spass]').value = pass;
+  },
+  'clear-pass'(el) {
+    storageDraft.smb.clearPassword = true;
+    storageDraft.smb.passwordSet = false;
+    el.closest('label').querySelector('input').placeholder = '';
+    el.replaceWith(Object.assign(document.createElement('span'), { textContent: 'Wird beim Übernehmen entfernt.' }));
+  },
+  async 'storage-test'(el) {
+    const out = $('#storage-test');
+    el.disabled = true;
+    out.innerHTML = '<div class="test-result">Verbinde …</div>';
+    try {
+      const r = await api('POST', '/storage/test', storagePayload());
+      out.innerHTML = r.ok
+        ? `<div class="test-result ok">✓ Verbindung klappt – ${r.folders.length} Ordner gefunden${r.folders.length ? `: ${r.folders.slice(0, 12).map(esc).join(', ')}${r.folders.length > 12 ? ' …' : ''}` : '. Lege auf der Freigabe Unterordner an (jeder wird ein WallFrame-Ordner).'}
+           ${r.writable === false ? '<br><span class="err">Kein Schreibzugriff – „Nur lesen“ aktivieren oder Rechte am NAS prüfen.</span>' : ''}</div>`
+        : `<div class="test-result bad">✕ ${esc(r.error)}</div>`;
+    } catch (e) { out.innerHTML = `<div class="test-result bad">✕ ${esc(e.message)}</div>`; }
+    el.disabled = false;
+  },
+  async 'storage-save'(el) {
+    el.disabled = true;
+    const out = $('#storage-test');
+    out.innerHTML = '<div class="test-result">Übernehme und verbinde …</div>';
+    try {
+      const r = await api('POST', '/storage', storagePayload());
+      cfg = await api('GET', '/config');
+      folders = await api('GET', '/folders');
+      toast(`Speicherort: ${r.status.label}`);
+      await renderStorage();
+      $('#storage-test').innerHTML = `<div class="test-result ok">✓ Übernommen – ${folders.length} Ordner verfügbar. <a href="#/ordner">Zu den Ordnern</a></div>`;
+    } catch (e) {
+      out.innerHTML = `<div class="test-result bad">✕ Nicht übernommen: ${esc(e.message)}</div>`;
+      el.disabled = false;
+    }
+  },
   async cmd(el) {
     const r = await api('POST', '/command', { action: el.dataset.cmd });
     toast(r.displays ? `Befehl an ${r.displays} Anzeige(n) gesendet` : 'Keine Anzeige verbunden', r.displays ? 'ok' : 'error');
@@ -607,7 +749,7 @@ const ACTIONS = {
   },
   async 'del-media'(el) {
     if (!confirm(`„${el.dataset.file}“ löschen?`)) return;
-    await api('DELETE', `/folders/${enc(el.dataset.name)}/media/${enc(el.dataset.file)}`);
+    await api('DELETE', `/folders/${enc(el.dataset.name)}/media/${el.dataset.file.split('/').map(enc).join('/')}`);
     el.closest('.media').remove();
     toast('Gelöscht');
   },

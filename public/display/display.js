@@ -22,6 +22,7 @@ async function load() {
 }
 
 function apply(d) {
+  S.storage = d.storage;
   const cfgKey = JSON.stringify(d.config);
   let reshuffle = false;
   if (cfgKey !== S.cfgKey) {
@@ -30,7 +31,7 @@ function apply(d) {
     applyDisplay();
     renderWidgets();
   }
-  const sig = `${d.active.folder}|${d.media.map((m) => `${m.name}:${m.mtime}`).join('|')}`;
+  const sig = `${d.storage?.ok}|${d.active.folder}|${d.media.map((m) => `${m.name}:${m.mtime}`).join('|')}`;
   if (sig !== S.sig || reshuffle) {
     const folderChanged = d.active.folder !== S.folder;
     S.sig = sig; S.folder = d.active.folder;
@@ -53,7 +54,12 @@ function setPlaylist(media, restart) {
   const currentName = S.order[S.pos]?.name;
   S.order = S.cfg.slideshow.shuffle ? shuffle([...media]) : [...media];
   $('#empty').hidden = media.length > 0;
-  $('#admin-url').textContent = `${location.origin}/admin`;
+  const down = S.storage && !S.storage.ok;
+  $('#empty-icon').textContent = down ? '📡' : '🖼️';
+  $('#empty-title').textContent = down ? 'Bilder-Speicher nicht erreichbar' : 'Noch keine Bilder';
+  $('#empty-text').innerHTML = down
+    ? `${S.storage.error?.replace(/[<>&]/g, '') || ''}<br>Es wird automatisch erneut versucht.`
+    : `Lade Bilder in der Verwaltung hoch:<br><strong>${location.origin}/admin</strong>`;
   if (!media.length) { clearTimeout(S.timer); S.current?.remove(); S.current = null; S.pos = -1; return; }
   const idx = S.order.findIndex((m) => m.name === currentName);
   if (restart || idx < 0 || !S.current) { S.pos = -1; next(); } else S.pos = idx;

@@ -1,15 +1,21 @@
-// Ordner = Unterverzeichnisse von DATA_DIR/media. Dateien können auch direkt
-// (z. B. per SMB/NFS) dort abgelegt werden – der Server liest live.
+// Ordner = Unterverzeichnisse des gewählten Speicherorts (lokal, SMB oder eigener Pfad).
+// Dateien können auch direkt dort abgelegt werden – der Server liest live (mit kurzem Cache).
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { MEDIA_DIR } from './store.js';
+import { getConfig } from './store.js';
+import { mediaRoot, isIgnoredName, storageStatus } from './storage.js';
 
 export const IMAGE_EXT = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif'];
 export const VIDEO_EXT = ['.mp4', '.webm', '.m4v'];
+const CACHE_TTL = 30 * 1000;
+const MAX_DEPTH = 6;
+const cache = new Map();
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
+
+export function clearMediaCache() { cache.clear(); }
 
 export function mediaType(filename) {
   const ext = path.extname(filename).toLowerCase();
@@ -21,7 +27,7 @@ export function mediaType(filename) {
 export function safeName(name) {
   if (typeof name !== 'string') return null;
   const n = name.trim().normalize('NFC');
-  if (!n || n.length > 80 || n.startsWith('.') || /[\/\\\0<>:"|?*\x00-\x1f]/.test(n)) return null;
+  if (!n || n.length > 80 || isIgnoredName(n) || /[\/\\\0<>:"|?*\x00-\x1f]/.test(n)) return null;
   return n;
 }
 
@@ -30,10 +36,25 @@ export function safeFileName(name) {
   return base.slice(-150) || `datei-${Date.now()}`;
 }
 
+function root() {
+  const r = mediaRoot();
+  if (!r) throw new HttpError(503, `Speicher nicht erreichbar: ${storageStatus().error || 'unbekannt'}`);
+  return r;
+}
+
 export function folderPath(name) {
   const n = safeName(name);
   if (!n) throw new HttpError(400, 'Ungültiger Ordnername');
-  return path.join(MEDIA_DIR, n);
+  return path.join(root(), n);
+}
+
+/** Datei innerhalb eines Ordners (auch in Unterordnern), gegen Pfad-Ausbrüche geschützt. */
+export function filePath(folder, rel) {
+  const dir = folderPath(folder);
+  const full = path.resolve(dir, String(rel));
+  if (!full.startsWith(dir + path.sep)) throw new HttpError(400, 'Ungültiger Dateipfad');
+  if (full.slice(dir.length + 1).split(path.sep).some((seg) => isIgnoredName(seg))) throw new HttpError(404, 'Nicht gefunden');
+  return full;
 }
 
 export async function folderExists(name) {
@@ -41,36 +62,60 @@ export async function folderExists(name) {
 }
 
 export async function listFolderNames() {
-  const ents = await fs.readdir(MEDIA_DIR, { withFileTypes: true });
-  return ents.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name)
-    .sort((a, b) => a.localeCompare(b, 'de'));
+  const r = mediaRoot();
+  if (!r) return [];
+  try {
+    const ents = await fs.readdir(r, { withFileTypes: true });
+    return ents.filter((e) => e.isDirectory() && !isIgnoredName(e.name)).map((e) => e.name)
+      .sort((a, b) => a.localeCompare(b, 'de'));
+  } catch (e) {
+    console.warn('[medien] Speicher nicht lesbar:', e.message);
+    return [];
+  }
 }
 
-export async function listMedia(folder) {
+async function walk(dir, rel, depth, recursive, out) {
+  const ents = await fs.readdir(dir, { withFileTypes: true });
+  for (const e of ents) {
+    if (isIgnoredName(e.name)) continue;  // u. a. Synology-Thumbnails (@eaDir), Papierkorb (#recycle)
+    const relPath = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) {
+      if (recursive && depth < MAX_DEPTH) await walk(path.join(dir, e.name), relPath, depth + 1, recursive, out);
+      continue;
+    }
+    if (!e.isFile() && !e.isSymbolicLink()) continue;
+    const type = mediaType(e.name);
+    if (!type) continue;
+    try {
+      const st = await fs.stat(path.join(dir, e.name));
+      out.push({ name: relPath, type, size: st.size, mtime: Math.round(st.mtimeMs), url: '' }); // url wird in listMedia gesetzt
+    } catch { /* Datei verschwunden */ }
+  }
+}
+
+export async function listMedia(folder, { fresh = false } = {}) {
   const dir = folderPath(folder);
-  let ents;
-  try { ents = await fs.readdir(dir, { withFileTypes: true }); } catch (e) {
+  const recursive = !!getConfig().storage.recursive;
+  const key = `${dir}|${recursive}`;
+  const hit = cache.get(key);
+  if (!fresh && hit && Date.now() - hit.t < CACHE_TTL) return hit.list;
+
+  const out = [];
+  try { await walk(dir, '', 0, recursive, out); } catch (e) {
     if (e.code === 'ENOENT') return [];
     throw e;
   }
-  const out = [];
-  for (const e of ents) {
-    if (!e.isFile() || e.name.startsWith('.')) continue;
-    const type = mediaType(e.name);
-    if (!type) continue;
-    const st = await fs.stat(path.join(dir, e.name));
-    out.push({
-      name: e.name, type, size: st.size, mtime: Math.round(st.mtimeMs),
-      url: `/media/${encodeURIComponent(folder)}/${encodeURIComponent(e.name)}`,
-    });
-  }
-  return out.sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+  for (const m of out) m.url = `/media/${encodeURIComponent(folder)}/${m.name.split('/').map(encodeURIComponent).join('/')}`;
+  out.sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+  cache.set(key, { t: Date.now(), list: out });
+  return out;
 }
 
 export async function listFolders() {
   const names = await listFolderNames();
   return Promise.all(names.map(async (name) => {
-    const media = await listMedia(name);
+    let media = [];
+    try { media = await listMedia(name); } catch { /* unlesbar */ }
     return {
       name,
       count: media.length,

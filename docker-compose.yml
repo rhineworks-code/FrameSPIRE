@@ -9,11 +9,32 @@ services:
       - "8060:8060"
     environment:
       TZ: Europe/Berlin
+      PORT: 8060
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}   # leer = Verwaltung ohne Passwort
       ADMIN_USER: ${ADMIN_USER:-admin}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
-      PUID: ${PUID:-1000}
+      PUID: ${PUID:-1000}                    # Besitzer neuer Dateien
       PGID: ${PGID:-1000}
-      PORT: 8060
     volumes:
-      - ./data:/data            # config.json + media/<Ordner>/
+      - ./data:/data            # config.json + lokale Bilder (data/media/<Ordner>/)
+      # Variante „Eigener Pfad“: NAS-Freigabe über Docker einbinden (siehe unten) …
+      # - nas-fotos:/mnt/network
+      # … oder einen Ordner, den der Host schon eingebunden hat:
+      # - /mnt/nas/Fotos:/mnt/network:ro
+
+    # Nur nötig für Speicherort „Netzwerk (SMB)“ – der Container bindet die Freigabe selbst ein.
+    # Wer das nicht möchte, entfernt diese Zeilen und nutzt „Eigener Pfad“.
+    cap_add:
+      - SYS_ADMIN
+      - DAC_READ_SEARCH
+    security_opt:
+      - apparmor:unconfined
+
+# Variante „Eigener Pfad“ mit Docker-CIFS-Volume (kein cap_add nötig):
+# volumes:
+#   nas-fotos:
+#     driver: local
+#     driver_opts:
+#       type: cifs
+#       device: "//192.168.1.10/Fotos"
+#       o: "username=wallframe,password=GEHEIM,vers=3.0,uid=1000,gid=1000,ro"
