@@ -15,7 +15,7 @@ import { getEvents } from './src/calendar.js';
 import { requireAdmin, authEnabled } from './src/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = Number(process.env.PORT || 8080);
+const PORT = Number(process.env.PORT || 8060);
 const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 200);
 const pkg = JSON.parse(await fs.readFile(path.join(__dirname, 'package.json'), 'utf8'));
 

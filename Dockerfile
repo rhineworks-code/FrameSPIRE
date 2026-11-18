@@ -5,7 +5,7 @@ RUN apk add --no-cache tzdata su-exec
 
 WORKDIR /app
 ENV NODE_ENV=production \
-    PORT=8080 \
+    PORT=8060 \
     DATA_DIR=/data \
     TZ=Europe/Berlin
 
@@ -19,7 +19,7 @@ COPY docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data && chown node:node /data
 
 VOLUME /data
-EXPOSE 8080
+EXPOSE 8060
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- "http://127.0.0.1:${PORT}/healthz" >/dev/null || exit 1

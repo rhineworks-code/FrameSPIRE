@@ -26,8 +26,8 @@ cp .env.example .env          # optional: ADMIN_PASSWORD setzen
 docker compose up -d --build
 ```
 
-- Anzeige: `http://<server>:8080/`
-- Verwaltung: `http://<server>:8080/admin/`
+- Anzeige: `http://<server>:8060/`
+- Verwaltung: `http://<server>:8060/admin/`
 
 ## Daten
 
@@ -55,7 +55,7 @@ Bilder können auch direkt dort hineinkopiert werden (z. B. über eine Synology-
 | `ADMIN_USER` | `admin` | Benutzername für `/admin` |
 | `MAX_UPLOAD_MB` | `200` | Maximale Größe pro hochgeladener Datei |
 | `PUID` / `PGID` | `1000` | Benutzer-/Gruppen-ID für Dateien in `data/` |
-| `PORT` | `8080` | Port im Container |
+| `PORT` | `8060` | Port im Container |
 
 Die Anzeige (`/`) ist absichtlich ohne Passwort erreichbar, damit Kiosk-Geräte ohne Login starten können. Die iCal-Adressen bleiben serverseitig und werden nicht an die Anzeige ausgeliefert. WallFrame ist für das Heimnetz gedacht – von außen nur über VPN oder einen Reverse-Proxy mit Anmeldung freigeben.
 
@@ -63,7 +63,7 @@ Die Anzeige (`/`) ist absichtlich ohne Passwort erreichbar, damit Kiosk-Geräte 
 
 - **Raspberry Pi / Linux (Kiosk):**
   ```bash
-  chromium-browser --kiosk --noerrdialogs --disable-infobars --autoplay-policy=no-user-gesture-required http://<server>:8080/
+  chromium-browser --kiosk --noerrdialogs --disable-infobars --autoplay-policy=no-user-gesture-required http://<server>:8060/
   ```
 - **Android-Tablet:** z. B. „Fully Kiosk Browser“ mit der Anzeige-URL als Startseite.
 - **iPad:** Seite in Safari öffnen → „Zum Home-Bildschirm“ → von dort starten; „Geführter Zugriff“ verhindert das Verlassen.
@@ -74,7 +74,7 @@ Bedienung an der Anzeige: Doppelklick = Vollbild, Pfeiltasten = vor/zurück.
 
 ```bash
 npm install
-npm run dev     # startet mit ./data und Auto-Reload auf http://localhost:8080
+npm run dev     # startet mit ./data und Auto-Reload auf http://localhost:8060
 ```
 
 Aufbau:
