@@ -19,7 +19,7 @@ Selbst gehosteter digitaler Bilderrahmen für die Wand – läuft als Docker-Con
 - **Diashow**: Überblenden, Zoom, Schieben; Ken-Burns-Effekt; Zufallsreihenfolge; „automatische“ Bildanpassung (Hochkant-Bilder werden nicht beschnitten, sondern mit unscharfem Hintergrund gezeigt).
 - **Nachtmodus**: dunkelt den Bildschirm zeitgesteuert ab.
 - **Live**: Änderungen erscheinen sofort auf allen Anzeigen (Server-Sent Events). Fernbedienung aus der Verwaltung: weiter / zurück / neu laden.
-- **Optionaler Passwortschutz** für die Verwaltung.
+- **Anmeldung** mit eigener Login-Seite – geeignet für den Zugriff über HTTPS aus dem Internet (siehe unten).
 
 ## Schnellstart
 
@@ -31,6 +31,8 @@ docker compose up -d --build
 
 - Anzeige: `http://<server>:8060/`
 - Verwaltung: `http://<server>:8060/admin/`
+
+Beim ersten Start steht im Log ein **Einrichtungscode** (`docker logs wallframe`). Damit legst du unter `/login` Benutzername und Passwort an.
 
 ## Speicherort der Bilder
 
@@ -64,26 +66,52 @@ data/
 
 Das SMB-Passwort liegt nur in `config.json` und wird nie an Browser ausgeliefert. **Backup:** einfach den Ordner `data/` sichern.
 
+## Anmeldung & Zugriff aus dem Internet
+
+- **Verwaltung**: Anmeldung mit Benutzername und Passwort (mind. 10 Zeichen, gespeichert als scrypt-Hash in `data/auth.json`). „Angemeldet bleiben“ = 30 Tage, sonst 12 Stunden.
+- **Anzeige**: standardmäßig ebenfalls geschützt. Bilderrahmen-Geräte werden einmalig über den **Geräte-Link** (Verwaltung → Zugang & Sicherheit) freigeschaltet und dürfen dann ein Jahr lang nur die Anzeige sehen – nicht die Verwaltung. Ein neuer Link sperrt alle bisherigen Geräte. Optional lässt sich die Anzeige im reinen Heimnetz auf „offen“ stellen.
+- **Schutz**: Sperre nach 5 Fehlversuchen (1, 2, 4 … bis 60 Minuten), signierte HttpOnly-Cookies (über HTTPS automatisch `Secure`), Schutz gegen Anfragen von fremden Seiten (CSRF), Sicherheits-Header. Passwort ändern und „alle anderen Sitzungen abmelden“ in der Verwaltung.
+- **Passwort vergessen?** `data/auth.json` öffnen, die Zeile `passHash` löschen, Container neu starten – dann erscheint ein neuer Einrichtungscode im Log.
+
+### HTTPS über einen Reverse-Proxy
+
+WallFrame selbst spricht nur HTTP. Für den Zugriff von außen einen Reverse-Proxy mit Zertifikat davorsetzen, z. B. **Nginx Proxy Manager**, **Traefik**, **Caddy** oder den Reverse-Proxy der Synology:
+
+- Ziel: `http://<docker-host>:8060`
+- **Websockets/Streaming**: Die Anzeige nutzt Server-Sent Events (`/api/events`). Beim Nginx Proxy Manager reicht die Standardeinstellung; bei eigener Nginx-Konfiguration `proxy_buffering off;` setzen.
+- Upload-Größe: ggf. `client_max_body_size 200M;` (Nginx).
+- Der Proxy muss `X-Forwarded-Proto` und `X-Forwarded-For` mitschicken (machen alle genannten automatisch). WallFrame vertraut diesen Angaben standardmäßig nur von Proxys aus dem lokalen/Docker-Netz (`TRUST_PROXY`). Unter „Zugang & Sicherheit“ siehst du, ob HTTPS erkannt wird.
+- Port 8060 am Router **nicht** direkt freigeben – nur den Proxy (443).
+
+Beispiel Caddy:
+
+```
+fotos.example.de {
+  reverse_proxy 192.168.1.20:8060
+}
+```
+
 ## Umgebungsvariablen
 
 | Variable | Standard | Beschreibung |
 |---|---|---|
 | `TZ` | `Europe/Berlin` | Zeitzone (wichtig für Zeitplan und Uhr) |
-| `ADMIN_PASSWORD` | leer | Passwort für `/admin` (leer = kein Schutz) |
-| `ADMIN_USER` | `admin` | Benutzername für `/admin` |
+| `ADMIN_PASSWORD` | leer | Passwort fest vorgeben (leer = Konto im Browser anlegen) |
+| `ADMIN_USER` | leer | Benutzername fest vorgeben |
+| `TRUST_PROXY` | `loopback, linklocal, uniquelocal` | Welchen Reverse-Proxys vertraut wird (`true`/`false`/IP-Liste) |
 | `MAX_UPLOAD_MB` | `200` | Maximale Größe pro hochgeladener Datei |
 | `PUID` / `PGID` | `1000` | Besitzer neu angelegter Dateien (lokal und auf SMB-Freigaben) |
 | `PORT` | `8060` | Port im Container |
 
-Die Anzeige (`/`) ist absichtlich ohne Passwort erreichbar, damit Kiosk-Geräte ohne Login starten können. Die iCal-Adressen bleiben serverseitig und werden nicht an die Anzeige ausgeliefert. WallFrame ist für das Heimnetz gedacht – von außen nur über VPN oder einen Reverse-Proxy mit Anmeldung freigeben.
+Die iCal-Adressen und das SMB-Passwort bleiben serverseitig und werden nie an Browser ausgeliefert.
 
 ## Anzeige-Geräte
 
-- **Raspberry Pi / Linux (Kiosk):**
+- **Raspberry Pi / Linux (Kiosk):** den Geräte-Link als Start-URL verwenden:
   ```bash
-  chromium-browser --kiosk --noerrdialogs --disable-infobars --autoplay-policy=no-user-gesture-required http://<server>:8060/
+  chromium-browser --kiosk --noerrdialogs --disable-infobars --autoplay-policy=no-user-gesture-required "https://fotos.example.de/?key=…"
   ```
-- **Android-Tablet:** z. B. „Fully Kiosk Browser“ mit der Anzeige-URL als Startseite.
+- **Android-Tablet:** z. B. „Fully Kiosk Browser“ mit dem Geräte-Link als Startseite.
 - **iPad:** Seite in Safari öffnen → „Zum Home-Bildschirm“ → von dort starten; „Geführter Zugriff“ verhindert das Verlassen.
 
 Bedienung an der Anzeige: Doppelklick = Vollbild, Pfeiltasten = vor/zurück.
@@ -105,10 +133,11 @@ src/
   schedule.js          # Zeitplan-Logik
   weather.js           # Open-Meteo
   calendar.js          # iCal-Abos + eigene Termine
-  auth.js              # optionaler Passwortschutz
+  auth.js              # Anmeldung, Sitzungen, Geräte-Link, Sperre bei Fehlversuchen
 public/
   display/             # Vollbild-Anzeige (Diashow + Widgets)
   admin/               # Verwaltungsoberfläche
+  login/               # Anmeldeseite & Ersteinrichtung
 ```
 
 Kein Build-Schritt, keine Datenbank – reines Node.js + Vanilla-JS.

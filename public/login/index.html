@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>WallFrame · Anmelden</title>
+  <link rel="stylesheet" href="login.css">
+</head>
+<body>
+  <main class="wrap">
+    <div class="brand"><span class="logo">▣</span> WallFrame</div>
+
+    <!-- Anmeldung -->
+    <form class="card" id="login" hidden autocomplete="on">
+      <h1>Anmelden</h1>
+      <p class="sub">Melde dich an, um deinen Bilderrahmen zu verwalten.</p>
+      <label>Benutzername
+        <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+      </label>
+      <label>Passwort
+        <div class="pw">
+          <input name="password" type="password" autocomplete="current-password" required>
+          <button type="button" class="eye" tabindex="-1" aria-label="Passwort anzeigen">👁</button>
+        </div>
+      </label>
+      <label class="check"><input type="checkbox" name="remember"> Angemeldet bleiben (30 Tage)</label>
+      <div class="error" role="alert" hidden></div>
+      <button class="btn" type="submit">Anmelden</button>
+    </form>
+
+    <!-- Ersteinrichtung -->
+    <form class="card" id="setup" hidden autocomplete="off">
+      <h1>Willkommen 👋</h1>
+      <p class="sub">Lege das Konto für die Verwaltung an. Den Einrichtungscode findest du im Container-Log:<br><code>docker logs wallframe</code></p>
+      <label>Einrichtungscode
+        <input name="code" inputmode="numeric" placeholder="1234-5678" required autofocus>
+      </label>
+      <label>Benutzername
+        <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" value="admin" required>
+      </label>
+      <label>Passwort <span class="hint">mind. 10 Zeichen</span>
+        <div class="pw">
+          <input name="password" type="password" autocomplete="new-password" minlength="10" required>
+          <button type="button" class="eye" tabindex="-1" aria-label="Passwort anzeigen">👁</button>
+        </div>
+        <div class="meter"><div></div></div>
+      </label>
+      <label>Passwort wiederholen
+        <input name="password2" type="password" autocomplete="new-password" required>
+      </label>
+      <div class="error" role="alert" hidden></div>
+      <button class="btn" type="submit">Konto anlegen</button>
+    </form>
+
+    <p class="foot" id="foot"></p>
+  </main>
+  <script src="login.js"></script>
+</body>
+</html>

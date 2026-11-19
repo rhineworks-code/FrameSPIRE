@@ -10,8 +10,12 @@ services:
     environment:
       TZ: Europe/Berlin
       PORT: 8060
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}   # leer = Verwaltung ohne Passwort
-      ADMIN_USER: ${ADMIN_USER:-admin}
+      # Anmeldung: leer lassen = Konto beim ersten Aufruf im Browser anlegen (Code steht im Log).
+      # Alternativ fest vorgeben (mind. 10 Zeichen):
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_USER: ${ADMIN_USER:-}
+      # Reverse-Proxy im lokalen/Docker-Netz vertrauen (HTTPS-Erkennung, echte Client-IP):
+      TRUST_PROXY: ${TRUST_PROXY:-loopback, linklocal, uniquelocal}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
       PUID: ${PUID:-1000}                    # Besitzer neuer Dateien
       PGID: ${PGID:-1000}

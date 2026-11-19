@@ -29,8 +29,13 @@ async function api(method, url, body) {
     method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
   });
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : null;
+  if (r.status === 401) { toLogin(); throw new Error('Sitzung abgelaufen – bitte neu anmelden'); }
   if (!r.ok) throw new Error(data?.error || `${r.status} ${r.statusText}`);
   return data;
+}
+
+function toLogin() {
+  location.href = `/login/?next=${encodeURIComponent('/admin/' + location.hash)}`;
 }
 
 function toast(msg, type = 'ok') {
@@ -96,7 +101,7 @@ async function flush() {
 }
 
 // ------------------------------------------------------------------ Router
-const routes = { uebersicht: renderOverview, ordner: renderFolders, speicher: renderStorage, zeitplan: renderSchedule, widgets: renderWidgets, anzeige: renderDisplay };
+const routes = { uebersicht: renderOverview, ordner: renderFolders, speicher: renderStorage, zeitplan: renderSchedule, widgets: renderWidgets, anzeige: renderDisplay, zugang: renderSecurity };
 
 async function route() {
   timers.forEach(clearInterval); timers = [];
@@ -148,7 +153,7 @@ async function renderOverview() {
           <dt>Ordner gesamt</dt><dd>${folders.length}</dd>
           <dt>Regeln</dt><dd>${cfg.schedule.rules.filter((r) => r.enabled !== false).length} aktiv</dd>
           <dt>Serverzeit</dt><dd>${new Date(st.serverTime).toLocaleString('de-DE')} (${esc(st.tz)})</dd>
-          <dt>Passwortschutz</dt><dd>${st.auth ? '✓ aktiv' : '<span class="muted">aus – ADMIN_PASSWORD setzen</span>'}</dd>
+          <dt>Angemeldet als</dt><dd>${esc(st.user)} · <a href="#/zugang">Zugang verwalten</a></dd>
         </dl>
       </div>
     </div>
@@ -305,6 +310,7 @@ async function uploadFiles(name, fileList) {
         x.open('POST', `/api/admin/folders/${enc(name)}/upload`);
         x.upload.onprogress = (e) => { bar.style.width = `${((done + e.loaded) / total) * 100}%`; };
         x.onload = () => {
+          if (x.status === 401) return toLogin();
           let d = null; try { d = JSON.parse(x.responseText); } catch { /* */ }
           x.status < 300 ? resolve(d) : reject(new Error(d?.error || x.statusText));
         };
@@ -409,6 +415,64 @@ function storagePayload() {
   body.smb.password = pass || '';
   body.smb.clearPassword = !!storageDraft.smb.clearPassword;
   return body;
+}
+
+// ------------------------------------------------------------------ Zugang & Sicherheit
+async function renderSecurity() {
+  const s = await api('GET', '/security');
+  const httpsNote = s.https
+    ? '<div class="note ok">🔒 Verbindung ist verschlüsselt (HTTPS). Anmelde-Cookies werden nur über HTTPS gesendet.</div>'
+    : `<div class="note warn">⚠ Diese Verbindung ist <strong>nicht</strong> verschlüsselt. Für den Zugriff aus dem Internet WallFrame nur hinter einem Reverse-Proxy mit HTTPS betreiben (z. B. Nginx Proxy Manager, Traefik, Caddy). Wird HTTPS am Proxy nicht erkannt, <code>TRUST_PROXY</code> prüfen (aktuell: <code>${esc(s.trustProxy)}</code>).</div>`;
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Zugang &amp; Sicherheit</h1><p>Wer darf verwalten, wer darf die Bilder sehen?</p></div></div>
+    ${httpsNote}
+    <div class="cols-2" style="margin-top:16px">
+      <div class="cards">
+        <div class="card">
+          <h2>Konto</h2>
+          <p>Angemeldet als <strong>${esc(s.username)}</strong></p>
+          ${s.passwordFromEnv
+            ? '<p class="muted small">Das Passwort wird über die Umgebungsvariable <code>ADMIN_PASSWORD</code> festgelegt. Zum Ändern die Variable anpassen und den Container neu starten.</p>'
+            : `<form class="stack" data-form="password" autocomplete="off">
+                ${field('Aktuelles Passwort', '<input type="password" name="current" autocomplete="current-password" required>')}
+                ${field('Neues Passwort', '<input type="password" name="next" autocomplete="new-password" minlength="10" required>', 'mindestens 10 Zeichen')}
+                ${field('Neues Passwort wiederholen', '<input type="password" name="next2" autocomplete="new-password" required>')}
+                <div><button class="btn primary">Passwort ändern</button></div>
+                <p class="muted small" style="margin:0">Danach werden alle anderen angemeldeten Browser abgemeldet.</p>
+              </form>`}
+          <hr>
+          <div class="row between">
+            <span class="muted small">Auf fremden Geräten angemeldet geblieben?</span>
+            <button class="btn sm" data-action="logout-all">Alle anderen Sitzungen abmelden</button>
+          </div>
+        </div>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <h2>Zugriff auf die Anzeige</h2>
+          <div class="mode-grid" style="grid-template-columns:1fr 1fr">
+            <button type="button" class="mode ${s.displayAccess === 'protected' ? 'on' : ''}" data-action="display-access" data-mode="protected">
+              <div class="m-ico">🔒</div><div class="m-title">Geschützt <span class="badge">empfohlen</span></div>
+              <div class="m-desc">Nur mit Anmeldung oder über den Geräte-Link. Pflicht, wenn WallFrame aus dem Internet erreichbar ist.</div>
+            </button>
+            <button type="button" class="mode ${s.displayAccess === 'open' ? 'on' : ''}" data-action="display-access" data-mode="open">
+              <div class="m-ico">🔓</div><div class="m-title">Offen</div>
+              <div class="m-desc">Jeder, der die Adresse kennt, sieht Bilder und Termine. Nur im reinen Heimnetz sinnvoll.</div>
+            </button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Geräte-Link für Bilderrahmen</h2>
+          <p class="muted small">Diesen Link einmal auf dem Tablet/Raspberry Pi öffnen – danach bleibt das Gerät ein Jahr lang freigeschaltet (verlängert sich automatisch) und darf <strong>nur</strong> die Anzeige sehen, nicht die Verwaltung.</p>
+          <div class="copy-row">
+            <input type="text" id="display-link" value="${esc(s.displayLink)}" readonly>
+            <button class="btn" data-action="copy-link">Kopieren</button>
+          </div>
+          <p class="muted small" style="margin-top:12px">Link weitergegeben oder Gerät verloren? Ein neuer Link sperrt alle bisher freigeschalteten Geräte.</p>
+          <button class="btn sm danger" data-action="new-display-key">Neuen Link erzeugen</button>
+        </div>
+      </div>
+    </div>`;
 }
 
 // ------------------------------------------------------------------ Zeitplan
@@ -685,6 +749,11 @@ view.addEventListener('submit', async (e) => {
       cfg = await api('GET', '/config');
       toast('Umbenannt');
       location.hash = `#/ordner/${enc(res.name)}`;
+    } else if (form.dataset.form === 'password') {
+      if (data.next !== data.next2) throw new Error('Die neuen Passwörter stimmen nicht überein.');
+      await api('POST', '/security/password', { current: data.current, next: data.next });
+      form.reset();
+      toast('Passwort geändert – andere Sitzungen wurden abgemeldet');
     } else if (form.dataset.form === 'geo') {
       const results = await api('GET', `/geocode?q=${enc(data.q)}`);
       $('#geo-results').innerHTML = results.length
@@ -705,6 +774,27 @@ async function setOverride(folder) {
 }
 
 const ACTIONS = {
+  async 'logout-all'() {
+    if (!confirm('Alle anderen angemeldeten Browser abmelden? (Bilderrahmen-Geräte bleiben freigeschaltet.)')) return;
+    await api('POST', '/security/logout-all');
+    toast('Andere Sitzungen abgemeldet');
+  },
+  async 'display-access'(el) {
+    await api('POST', '/security/display-access', { mode: el.dataset.mode });
+    toast(el.dataset.mode === 'open' ? 'Anzeige ist jetzt ohne Anmeldung erreichbar' : 'Anzeige ist jetzt geschützt');
+    rerender();
+  },
+  async 'copy-link'() {
+    const input = $('#display-link');
+    try { await navigator.clipboard.writeText(input.value); } catch { input.select(); document.execCommand('copy'); }
+    toast('Link kopiert');
+  },
+  async 'new-display-key'() {
+    if (!confirm('Neuen Geräte-Link erzeugen? Alle bisher freigeschalteten Bilderrahmen müssen danach den neuen Link öffnen.')) return;
+    await api('POST', '/security/display-key');
+    toast('Neuer Link erzeugt');
+    rerender();
+  },
   'storage-mode'(el) {
     const pass = $('[data-spass]')?.value;
     storageDraft.mode = el.dataset.mode;
@@ -837,5 +927,11 @@ addEventListener('hashchange', async () => { await flush(); route(); });
   const st = await api('GET', '/status');
   folders = st.folders;
   $('#foot-meta').textContent = `v${st.version} · ${st.tz}`;
+  $('#user-name').textContent = st.user;
+  $('#logout').onclick = async () => {
+    await flush();
+    await fetch('/api/auth/logout', { method: 'POST' });
+    location.href = '/login/';
+  };
   route();
 })();

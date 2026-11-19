@@ -15,7 +15,11 @@ import {
 import { resolveActive, weekPreview } from './src/schedule.js';
 import { getWeather, geocode } from './src/weather.js';
 import { getEvents, refreshFeeds, feedStatus } from './src/calendar.js';
-import { requireAdmin, authEnabled } from './src/auth.js';
+import {
+  initAuth, requireAdmin, requireDisplay, sameOrigin, securityHeaders, sessionOf, login, setup, clearSession,
+  setupRequired, passwordFromEnv, getUsername, getDisplayAccess, getDisplayKey, changePassword,
+  logoutAllAdmins, setDisplayAccess, regenerateDisplayKey,
+} from './src/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8060);
@@ -23,11 +27,18 @@ const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 200);
 const pkg = JSON.parse(await fs.readFile(path.join(__dirname, 'package.json'), 'utf8'));
 
 await initStore();
+await initAuth();
 try { await applyStorage(); } catch (e) { console.warn('[speicher] Start ohne Bilder-Speicher:', e.message); }
 
 const app = express();
 app.disable('x-powered-by');
+// Reverse-Proxy (Nginx Proxy Manager, Traefik, Caddy …): X-Forwarded-* aus dem lokalen Netz vertrauen,
+// damit HTTPS erkannt wird (Secure-Cookies) und die echte Client-IP für den Sperr-Schutz zählt.
+const TRUST_PROXY = process.env.TRUST_PROXY ?? 'loopback, linklocal, uniquelocal';
+app.set('trust proxy', TRUST_PROXY === 'false' ? false : TRUST_PROXY === 'true' ? true : TRUST_PROXY);
+app.use(securityHeaders);
 app.use(express.json({ limit: '1mb' }));
+app.use(sameOrigin);
 
 // ---------------------------------------------------------------- Live-Updates (SSE)
 const clients = new Set();
@@ -65,10 +76,32 @@ setInterval(async () => {
   } catch (e) { console.warn('[kalender]', e.message); }
 }, 30_000).unref();
 
-// ---------------------------------------------------------------- Öffentliche Routen (Anzeige)
+// ---------------------------------------------------------------- Anzeige (Geräte-Link, Anmeldung oder offen)
+const display = express.Router();
+display.use(requireDisplay);
 app.get('/healthz', (req, res) => res.json({ ok: true, version: pkg.version }));
 
-app.get('/api/display', async (req, res) => {
+// ---------------------------------------------------------------- Anmeldung (öffentlich)
+app.use('/login', express.static(path.join(__dirname, 'public/login')));
+
+app.get('/api/auth/state', (req, res) => {
+  const s = sessionOf(req, res);
+  res.json({ setupRequired: setupRequired(), role: s?.role ?? null, user: s?.role === 'admin' ? getUsername() : null });
+});
+app.post('/api/auth/login', async (req, res) => {
+  const r = await login(req, res, req.body || {});
+  res.status(r.ok ? 200 : r.status).json(r);
+});
+app.post('/api/auth/setup', async (req, res) => {
+  const r = await setup(req, res, req.body || {});
+  res.status(r.ok ? 200 : r.status).json(r);
+});
+app.post('/api/auth/logout', (req, res) => { clearSession(res); res.json({ ok: true }); });
+
+// ---------------------------------------------------------------- Verwaltung (Oberfläche)
+app.use('/admin', requireAdmin, express.static(path.join(__dirname, 'public/admin')));
+
+display.get('/api/display', async (req, res) => {
   const cfg = getConfig();
   const active = resolveActive(cfg, await listFolderNames());
   const media = active.folder ? await listMedia(active.folder) : [];
@@ -82,10 +115,10 @@ app.get('/api/display', async (req, res) => {
   });
 });
 
-app.get('/api/weather', async (req, res) => res.json(await getWeather(getConfig().widgets.weather)));
-app.get('/api/calendar', async (req, res) => res.json(await getEvents(getConfig().widgets.calendar)));
+display.get('/api/weather', async (req, res) => res.json(await getWeather(getConfig().widgets.weather)));
+display.get('/api/calendar', async (req, res) => res.json(await getEvents(getConfig().widgets.calendar)));
 
-app.get('/api/events', (req, res) => {
+display.get('/api/events', (req, res) => {
   res.set({
     'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
     Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
@@ -96,7 +129,7 @@ app.get('/api/events', (req, res) => {
   req.on('close', () => clients.delete(res));
 });
 
-app.get('/media/:folder/*file', (req, res, next) => {
+display.get('/media/:folder/*file', (req, res, next) => {
   const full = filePath(req.params.folder, [].concat(req.params.file).join('/'));
   if (!mediaType(full)) throw new HttpError(404, 'Nicht gefunden');
   res.sendFile(full, { maxAge: '1h' }, (err) => err && next(err.code === 'ENOENT' ? new HttpError(404, 'Nicht gefunden') : err));
@@ -136,7 +169,7 @@ admin.get('/status', async (req, res) => {
   const folders = await listFolders();
   const active = resolveActive(cfg, folders.map((f) => f.name));
   res.json({
-    version: pkg.version, displays: clients.size, auth: authEnabled, dataDir: DATA_DIR,
+    version: pkg.version, displays: clients.size, auth: true, user: getUsername(), dataDir: DATA_DIR,
     storage: storageStatus(), readOnly: isReadOnly(),
     active: { folder: active.folder, reason: active.reason, rule: active.rule ?? null },
     folders, serverTime: new Date().toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -172,6 +205,30 @@ admin.post('/calendar/sync', async (req, res) => {
 admin.get('/geocode', async (req, res) => {
   const q = String(req.query.q || '').trim();
   res.json(q.length < 2 ? [] : await geocode(q));
+});
+
+// ---- Zugang & Sicherheit
+const displayLink = (req) => `${req.protocol}://${req.host}/?key=${getDisplayKey()}`;
+const securityInfo = (req) => ({
+  username: getUsername(), passwordFromEnv: passwordFromEnv(), displayAccess: getDisplayAccess(),
+  displayLink: displayLink(req), https: req.secure, trustProxy: TRUST_PROXY,
+});
+admin.get('/security', (req, res) => res.json(securityInfo(req)));
+admin.post('/security/password', async (req, res) => {
+  const r = await changePassword(req.body || {});
+  if (!r.ok) throw new HttpError(r.status, r.error);
+  await logoutAllAdmins(req, res); // neue Sitzung für dieses Gerät
+  res.json({ ok: true });
+});
+admin.post('/security/logout-all', async (req, res) => { await logoutAllAdmins(req, res); res.json({ ok: true }); });
+admin.post('/security/display-access', async (req, res) => {
+  await setDisplayAccess(req.body?.mode);
+  res.json(securityInfo(req));
+});
+admin.post('/security/display-key', async (req, res) => {
+  await regenerateDisplayKey();
+  broadcast('command', { action: 'reload' }); // Geräte mit altem Link landen auf der Anmeldeseite
+  res.json(securityInfo(req));
 });
 
 // ---- Speicherort
@@ -294,10 +351,8 @@ admin.delete('/folders/:name/media/*file', requireWritable, async (req, res) => 
 });
 
 app.use('/api/admin', admin);
-
-// ---------------------------------------------------------------- Statische Oberflächen
-app.use('/admin', requireAdmin, express.static(path.join(__dirname, 'public/admin')));
-app.use('/', express.static(path.join(__dirname, 'public/display')));
+app.use(display);
+app.use('/', requireDisplay, express.static(path.join(__dirname, 'public/display')));
 
 // ---------------------------------------------------------------- Fehler
 app.use((err, req, res, next) => {
@@ -310,7 +365,7 @@ app.use((err, req, res, next) => {
 app.listen(PORT, () => {
   console.log(`WallFrame ${pkg.version} läuft auf Port ${PORT}`);
   console.log(`  Anzeige:    http://localhost:${PORT}/`);
-  console.log(`  Verwaltung: http://localhost:${PORT}/admin/${authEnabled ? '  (passwortgeschützt)' : ''}`);
+  console.log(`  Verwaltung: http://localhost:${PORT}/admin/`);
   console.log(`  Daten:      ${DATA_DIR}`);
   console.log(`  Bilder:     ${storageStatus().label}${storageStatus().ok ? '' : ' – FEHLER: ' + storageStatus().error}`);
 });

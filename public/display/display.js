@@ -13,6 +13,7 @@ const S = {
 async function load() {
   try {
     const r = await fetch('/api/display', { cache: 'no-store' });
+    if (r.status === 401) { location.href = '/login/?next=/'; return; }
     if (!r.ok) throw new Error(r.status);
     apply(await r.json());
     setStatus(null);

@@ -172,6 +172,15 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .ev-item { display: grid; grid-template-columns: 1fr 150px 110px auto; gap: 8px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
 .ev-item .opts { grid-column: 1 / -1; display: flex; gap: 16px; align-items: center; }
 
+/* ------------------------------------------------------------ Benutzer / Zugang */
+.user-box { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.user-box span::before { content: "● "; color: var(--ok); font-size: 10px; }
+.copy-row { display: flex; gap: 8px; }
+.copy-row input { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.note { padding: 10px 12px; border-radius: 10px; font-size: 13px; background: var(--panel-2); border: 1px solid var(--line); }
+.note.warn { background: rgba(245,183,77,.1); border-color: rgba(245,183,77,.35); }
+.note.ok { background: rgba(60,207,142,.1); border-color: rgba(60,207,142,.3); }
+
 /* ------------------------------------------------------------ Speicherort */
 .mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .mode { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; cursor: pointer; color: var(--text); font: inherit; transition: .15s; }
