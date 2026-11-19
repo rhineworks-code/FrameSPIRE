@@ -16,7 +16,8 @@ Selbst gehosteter digitaler Bilderrahmen für die Wand – läuft als Docker-Con
     - Hinweis Google Kalender: Google aktualisiert die geheime iCal-Adresse selbst nur verzögert (oft 15 Min. bis mehrere Stunden). Schneller geht es nur über andere Quellen (z. B. Nextcloud/CalDAV-Export).
   - ⏳ Countdown (z. B. „36 Tage bis Weihnachten“)
   - 📝 Notiz / Text
-- **Diashow**: Überblenden, Zoom, Schieben; Ken-Burns-Effekt; Zufallsreihenfolge; „automatische“ Bildanpassung (Hochkant-Bilder werden nicht beschnitten, sondern mit unscharfem Hintergrund gezeigt).
+- **Diashow**: Überblenden, Zoom, Schieben; Ken-Burns-Effekt; Zufallsreihenfolge.
+- **Hochkant-Bilder bildschirmfüllend mit Gesichtserkennung**: Der Server erkennt Gesichter (einmalig im Hintergrund) und wählt den Bildausschnitt so, dass sie im Bild bleiben; der Ken-Burns-Zoom zoomt auf sie. Ohne Gesichter entscheidet der Bildinhalt. Würden mehrere Personen abgeschnitten, wird das Bild ganz gezeigt. Pro Bild lässt sich der Ausschnitt per Klick festlegen (Ordner öffnen → Bild anklicken). Alternativ: Hochkant-Bilder ganz mit unscharfem Rand zeigen.
 - **Nachtmodus**: dunkelt den Bildschirm zeitgesteuert ab.
 - **Live**: Änderungen erscheinen sofort auf allen Anzeigen (Server-Sent Events). Fernbedienung aus der Verwaltung: weiter / zurück / neu laden.
 - **Anmeldung** mit eigener Login-Seite – geeignet für den Zugriff über HTTPS aus dem Internet (siehe unten).
@@ -91,6 +92,13 @@ fotos.example.de {
 }
 ```
 
+## Gesichtserkennung
+
+- Läuft lokal im Container (TensorFlow.js/WASM, SSD-MobileNet-Modell) – es werden keine Bilder ins Internet geschickt.
+- Analysiert werden die Bilder des gerade laufenden Ordners und von Ordnern, die du in der Verwaltung öffnest, sowie neu hochgeladene Bilder. Pro Bild ca. 0,3 s (x86) bzw. 1–2 s (Raspberry Pi). Ergebnisse liegen in `data/cache/focus.json`, manuell gesetzte Ausschnitte in `data/focus-manual.json`.
+- Die Analyse läuft in einem eigenen Prozess, der sich nach einer Minute Leerlauf beendet – im Normalbetrieb belegt sie keinen Speicher (während der Analyse ca. 300–400 MB).
+- Abschalten: in der Verwaltung (Diashow & Anzeige) oder komplett per `FACE_DETECTION=false`.
+
 ## Umgebungsvariablen
 
 | Variable | Standard | Beschreibung |
@@ -102,6 +110,7 @@ fotos.example.de {
 | `MAX_UPLOAD_MB` | `200` | Maximale Größe pro hochgeladener Datei |
 | `PUID` / `PGID` | `1000` | Besitzer neu angelegter Dateien (lokal und auf SMB-Freigaben) |
 | `PORT` | `8060` | Port im Container |
+| `FACE_DETECTION` | `true` | `false` = Gesichtserkennung komplett aus (spart Speicher auf kleinen Geräten) |
 
 Die iCal-Adressen und das SMB-Passwort bleiben serverseitig und werden nie an Browser ausgeliefert.
 
@@ -133,6 +142,9 @@ src/
   schedule.js          # Zeitplan-Logik
   weather.js           # Open-Meteo
   calendar.js          # iCal-Abos + eigene Termine
+  faces.js             # Fokuspunkte: Warteschlange, Cache, manuelle Ausschnitte
+  face-worker.js       # Gesichtserkennung im eigenen Prozess
+  thumbs.js            # Vorschaubilder für die Verwaltung
   auth.js              # Anmeldung, Sitzungen, Geräte-Link, Sperre bei Fehlversuchen
 public/
   display/             # Vollbild-Anzeige (Diashow + Widgets)
@@ -148,8 +160,7 @@ Kein Build-Schritt, keine Datenbank – reines Node.js + Vanilla-JS.
 
 ## Ideen für die nächsten Schritte
 
-- Vorschaubilder (Thumbnails) serverseitig erzeugen, damit die Verwaltung bei großen Ordnern schneller lädt
-- EXIF-Drehung und Aufnahmedatum als Bildunterschrift
+- Aufnahmedatum/Ort aus EXIF als Bildunterschrift
 - Mehrere Anzeigen mit unterschiedlichen Profilen (z. B. Küche ≠ Flur)
 - Home-Assistant-Widget (Sensoren, Müllabfuhr) und Anwesenheits-Steuerung
 - Immich-/Synology-Photos-Alben als Quelle

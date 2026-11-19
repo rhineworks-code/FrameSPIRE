@@ -17,6 +17,7 @@ services:
       # Reverse-Proxy im lokalen/Docker-Netz vertrauen (HTTPS-Erkennung, echte Client-IP):
       TRUST_PROXY: ${TRUST_PROXY:-loopback, linklocal, uniquelocal}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
+      FACE_DETECTION: ${FACE_DETECTION:-true}   # false = Gesichtserkennung aus (weniger RAM)
       PUID: ${PUID:-1000}                    # Besitzer neuer Dateien
       PGID: ${PGID:-1000}
     volumes:

@@ -6,7 +6,7 @@ const isPreview = new URLSearchParams(location.search).has('preview');
 
 const S = {
   cfg: null, cfgKey: '', sig: '', folder: undefined,
-  order: [], pos: -1, current: null, timer: null, token: 0, widgets: [],
+  order: [], pos: -1, current: null, timer: null, token: 0, widgets: [], focus: {},
 };
 
 // ------------------------------------------------------------------ Daten laden
@@ -24,6 +24,8 @@ async function load() {
 
 function apply(d) {
   S.storage = d.storage;
+  S.focus = Object.fromEntries(d.media.filter((m) => m.focus).map((m) => [m.name, m.focus])); // aktualisiert sich laufend
+  refocusCurrent();
   const cfgKey = JSON.stringify(d.config);
   let reshuffle = false;
   if (cfgKey !== S.cfgKey) {
@@ -80,19 +82,64 @@ function next(step = 1) {
   show(S.order[S.pos]);
 }
 
-function fitMode(fit, w, h) {
-  if (fit === 'cover' || fit === 'contain') return fit;
-  if (!w || !h) return 'cover';
-  const diff = Math.abs(Math.log((w / h) / (innerWidth / innerHeight)));
-  return diff < 0.28 ? 'cover' : 'contain'; // Hochkant auf Querformat → nicht beschneiden
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/** Welcher Anteil des Bildes ist bei „Füllen“ sichtbar? */
+function visibleFraction(w, h) {
+  const s = Math.max(innerWidth / w, innerHeight / h);
+  return { x: Math.min(1, innerWidth / (w * s)), y: Math.min(1, innerHeight / (h * s)) };
 }
 
-function kenBurns(el, ss) {
+function fitMode(ss, w, h, focus, isImage) {
+  if (ss.fit === 'cover' || ss.fit === 'contain') return ss.fit;
+  if (!w || !h) return 'cover';
+  const diff = Math.abs(Math.log((w / h) / (innerWidth / innerHeight)));
+  if (diff < 0.28) return 'cover';                              // passt ungefähr → füllen
+  if (!isImage || ss.portraitFill === false) return 'contain';  // ganz zeigen mit Unschärfe-Rand
+  // Würden Gesichter abgeschnitten (z. B. Gruppe übereinander), lieber ganz zeigen
+  if (focus?.box && !focus.manual) {
+    const v = visibleFraction(w, h);
+    if (focus.box.h > v.y * 1.02 || focus.box.w > v.x * 1.02) return 'contain';
+  }
+  return 'cover';
+}
+
+/** Setzt den Bildausschnitt so, dass der Fokuspunkt möglichst mittig liegt. Liefert ihn in Bildschirm-%. */
+function placeFocus(fg, w, h, focus) {
+  const W = innerWidth, H = innerHeight;
+  const s = Math.max(W / w, H / h);
+  const rw = w * s, rh = h * s;
+  const fx = focus?.x ?? 0.5;
+  const fy = focus?.y ?? (h > w ? 0.38 : 0.5); // noch nicht analysiert: Hochkant eher oberes Drittel
+  const ox = rw > W + 1 ? clamp(fx * rw - W / 2, 0, rw - W) : 0;
+  const oy = rh > H + 1 ? clamp(fy * rh - H / 2, 0, rh - H) : 0;
+  fg.style.objectPosition = `${rw > W + 1 ? (ox / (rw - W)) * 100 : 50}% ${rh > H + 1 ? (oy / (rh - H)) * 100 : 50}%`;
+  // Wie groß ist der Gesichtsbereich auf dem Bildschirm? Begrenzt den Zoom.
+  const box = focus?.box;
+  const boxShare = box ? Math.max((box.w * rw) / W, (box.h * rh) / H) : 0;
+  return { x: ((fx * rw - ox) / W) * 100, y: ((fy * rh - oy) / H) * 100, maxScale: box ? clamp(0.96 / boxShare, 1, 1.18) : 1.18 };
+}
+
+/** Fokus kam erst nach dem Anzeigen an (frisch hochgeladen) → Ausschnitt sanft nachführen. */
+function refocusCurrent() {
+  const c = S.shown;
+  if (!c || c.mode !== 'cover' || !S.cfg || S.cfg.slideshow.faceFocus === false) return;
+  const f = S.focus[c.item.name];
+  if (!f || JSON.stringify(f) === c.focusKey) return;
+  c.focusKey = JSON.stringify(f);
+  const origin = placeFocus(c.fg, c.w, c.h, f);
+  if (c.fg.closest('.kb')) c.fg.style.transformOrigin = `${origin.x}% ${origin.y}%`;
+}
+
+function kenBurns(el, ss, origin) {
   const r = (a, b) => a + Math.random() * (b - a);
-  const s1 = r(1.0, 1.06), s2 = r(1.1, 1.18);
-  const [a, b] = Math.random() > 0.5 ? [s1, s2] : [s2, s1];
-  el.style.setProperty('--kb-from', `scale(${a}) translate(${r(-2, 2)}%, ${r(-2, 2)}%)`);
-  el.style.setProperty('--kb-to', `scale(${b}) translate(${r(-3, 3)}%, ${r(-3, 3)}%)`);
+  const max = origin?.maxScale ?? 1.18;
+  const s1 = r(1.0, Math.min(1.05, max)), s2 = r(Math.min(1.1, max), max);
+  const [a, b] = Math.random() > 0.35 ? [s1, s2] : [s2, s1]; // meist hineinzoomen
+  const drift = origin ? 1 : 3; // mit Fokus kaum schwenken, damit Gesichter im Bild bleiben
+  if (origin) el.style.transformOrigin = `${origin.x}% ${origin.y}%`;
+  el.style.setProperty('--kb-from', `scale(${a}) translate(${r(-drift, drift)}%, ${r(-drift, drift)}%)`);
+  el.style.setProperty('--kb-to', `scale(${b}) translate(${r(-drift, drift)}%, ${r(-drift, drift)}%)`);
   el.style.setProperty('--kb-dur', `${ss.interval + ss.transitionDuration * 2}s`);
 }
 
@@ -119,13 +166,17 @@ async function show(item) {
   if (token !== S.token) return;
   fg.className = 'fg';
 
-  const mode = fitMode(ss.fit, fg.naturalWidth || fg.videoWidth, fg.naturalHeight || fg.videoHeight);
+  const w = fg.naturalWidth || fg.videoWidth, h = fg.naturalHeight || fg.videoHeight;
+  const focus = ss.faceFocus === false ? null : (S.focus[item.name] ?? item.focus);
+  const mode = fitMode(ss, w, h, focus, item.type === 'image');
   slide.classList.add(mode);
+  const origin = mode === 'cover' && item.type === 'image' ? placeFocus(fg, w, h, focus) : null;
+  S.shown = { item, fg, w, h, mode, focusKey: JSON.stringify(focus ?? null) };
   if (mode === 'contain' && ss.blurBackground && item.type === 'image') {
     const bg = new Image(); bg.src = item.url; bg.className = 'bg'; slide.append(bg);
   }
   slide.append(fg);
-  if (ss.kenBurns && mode === 'cover' && item.type === 'image') { slide.classList.add('kb'); kenBurns(fg, ss); }
+  if (ss.kenBurns && mode === 'cover' && item.type === 'image') { slide.classList.add('kb'); kenBurns(fg, ss, focus ? origin : null); }
 
   stage.append(slide);
   void slide.offsetWidth; // Reflow, damit die Transition greift

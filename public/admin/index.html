@@ -28,6 +28,29 @@
   <main id="view"><div class="loading">Lade …</div></main>
   <div id="toasts"></div>
 
+  <div class="modal" id="focus-modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head"><span class="t" id="fe-title"></span><span class="spacer"></span><button class="btn sm ghost" id="fe-close">Schließen ✕</button></div>
+      <div class="modal-body">
+        <div class="fe-stage"><div class="fe-img" id="fe-img"><img id="fe-pic" alt=""><div class="fe-crop" id="fe-crop"></div><div class="fe-dot" id="fe-dot"></div></div></div>
+        <div class="fe-side">
+          <div><h3>Bildausschnitt</h3><p class="muted small" style="margin:0">Der helle Rahmen zeigt, was auf dem Bildschirm zu sehen ist. Klicke auf die Stelle, die im Mittelpunkt stehen soll.</p></div>
+          <label class="field">Bildschirmformat
+            <select id="fe-aspect">
+              <option value="1.7778">16:9 quer (TV, Monitor)</option>
+              <option value="1.6">16:10 quer (Tablet)</option>
+              <option value="1.3333">4:3 quer (iPad)</option>
+              <option value="0.5625">9:16 hochkant</option>
+            </select>
+          </label>
+          <div class="info" id="fe-info"></div>
+          <button class="btn" id="fe-reset">Automatisch (Gesichter)</button>
+          <div class="row"><button class="btn ghost sm" id="fe-prev">◀ Vorheriges</button><span class="spacer"></span><button class="btn ghost sm" id="fe-next">Nächstes ▶</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="admin.js"></script>
 </body>
 </html>

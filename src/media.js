@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getConfig } from './store.js';
 import { mediaRoot, isIgnoredName, storageStatus } from './storage.js';
+import { focusFor } from './faces.js';
 
 export const IMAGE_EXT = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif'];
 export const VIDEO_EXT = ['.mp4', '.webm', '.m4v'];
@@ -88,12 +89,18 @@ async function walk(dir, rel, depth, recursive, out) {
     if (!type) continue;
     try {
       const st = await fs.stat(path.join(dir, e.name));
-      out.push({ name: relPath, type, size: st.size, mtime: Math.round(st.mtimeMs), url: '' }); // url wird in listMedia gesetzt
+      out.push({ name: relPath, type, size: st.size, mtime: Math.round(st.mtimeMs), url: '', file: path.join(dir, e.name) });
     } catch { /* Datei verschwunden */ }
   }
 }
 
-export async function listMedia(folder, { fresh = false } = {}) {
+/** analyze: fehlende Fokuspunkte zur Gesichtserkennung einreihen (nur für Ordner, die gezeigt/geöffnet werden). */
+export async function listMedia(folder, { fresh = false, analyze = true } = {}) {
+  const list = await listRaw(folder, fresh);
+  return list.map(({ file, ...m }) => ({ ...m, focus: focusFor(folder, file, m, analyze), thumb: m.type === 'image' ? m.url.replace(/^\/media\//, '/thumb/') : null }));
+}
+
+async function listRaw(folder, fresh) {
   const dir = folderPath(folder);
   const recursive = !!getConfig().storage.recursive;
   const key = `${dir}|${recursive}`;
@@ -115,14 +122,14 @@ export async function listFolders() {
   const names = await listFolderNames();
   return Promise.all(names.map(async (name) => {
     let media = [];
-    try { media = await listMedia(name); } catch { /* unlesbar */ }
+    try { media = await listMedia(name, { analyze: false }); } catch { /* unlesbar */ }
     return {
       name,
       count: media.length,
       images: media.filter((m) => m.type === 'image').length,
       videos: media.filter((m) => m.type === 'video').length,
       bytes: media.reduce((s, m) => s + m.size, 0),
-      cover: media.find((m) => m.type === 'image')?.url ?? null,
+      cover: media.find((m) => m.type === 'image')?.thumb ?? null,
     };
   }));
 }

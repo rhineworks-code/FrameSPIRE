@@ -14,7 +14,7 @@ body.show-cursor { cursor: default; }
 #stage { position: fixed; inset: 0; }
 .slide { position: absolute; inset: 0; opacity: 0; transition: opacity var(--fade) ease-in-out, transform var(--fade) ease-in-out; will-change: opacity, transform; }
 .slide.visible { opacity: 1; }
-.slide .fg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.slide .fg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: object-position 1.6s ease-in-out; }
 .slide.cover .fg { object-fit: cover; }
 .slide .bg { position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover; filter: blur(48px) brightness(.5) saturate(1.3); }
 

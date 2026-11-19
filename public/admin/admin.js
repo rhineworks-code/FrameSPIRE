@@ -21,6 +21,7 @@ let cfg = null;
 let folders = [];
 let timers = [];
 let storageDraft = null;
+let currentMedia = { folder: null, list: [] };
 const readOnly = () => cfg.storage.mode !== 'local' && cfg.storage.readOnly;
 
 // ------------------------------------------------------------------ API & Hilfen
@@ -239,6 +240,7 @@ async function renderFolders(name) {
 
 async function renderFolder(name) {
   const media = await api('GET', `/folders/${enc(name)}/media`);
+  currentMedia = { folder: name, list: media };
   if (!folders.length) folders = await api('GET', '/folders');
   const isOverride = cfg.schedule.override === name;
   view.innerHTML = `
@@ -272,9 +274,9 @@ async function renderFolder(name) {
       </div>
       <div class="progress" id="progress" hidden><div></div></div>`}
       <div class="media-grid">
-        ${media.slice(0, 500).map((m) => `
-          <div class="media">
-            ${m.type === 'video' ? `<video src="${m.url}#t=1" preload="metadata" muted></video><span class="vid">▶ Video</span>` : `<img src="${m.url}" loading="lazy" alt="">`}
+        ${media.slice(0, 500).map((m, i) => `
+          <div class="media" ${m.type === 'image' ? `data-action="focus-edit" data-i="${i}" title="Bildausschnitt festlegen"` : ''}>
+            ${m.type === 'video' ? `<video src="${m.url}#t=1" preload="metadata" muted></video><span class="vid">▶ Video</span>` : `<img src="${m.thumb}?w=320" loading="lazy" alt="">${focusBadge(m.focus)}`}
             <div class="cap">${esc(m.name)} · ${fmtBytes(m.size)}</div>
             ${readOnly() ? '' : `<button class="del" title="Löschen" data-action="del-media" data-name="${esc(name)}" data-file="${esc(m.name)}">✕</button>`}
           </div>`).join('')}
@@ -292,6 +294,98 @@ async function renderFolder(name) {
   drop.ondragleave = () => drop.classList.remove('over');
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files.length) uploadFiles(name, e.dataTransfer.files); };
 }
+
+function focusBadge(f) {
+  if (!f) return '';
+  if (f.manual) return '<span class="fc">📍 manuell</span>';
+  if (f.faces) return `<span class="fc">☺ ${f.faces}</span>`;
+  return '';
+}
+
+// ------------------------------------------------------------------ Fokus-Editor
+const fe = { i: 0, aspect: 16 / 9 };
+const feEl = (id) => document.getElementById(id);
+
+function openFocus(i) {
+  fe.i = i;
+  const m = currentMedia.list[i];
+  if (!m) return;
+  feEl('focus-modal').hidden = false;
+  feEl('fe-title').textContent = m.name;
+  const pic = feEl('fe-pic');
+  pic.onload = drawFocus;
+  pic.src = m.thumb + '?w=1200';
+  drawFocus();
+}
+
+function drawFocus() {
+  const m = currentMedia.list[fe.i];
+  const pic = feEl('fe-pic');
+  const box = feEl('fe-img');
+  box.querySelectorAll('.fe-face').forEach((n) => n.remove());
+  if (!m || !pic.naturalWidth) return;
+  const f = m.focus || {};
+  const fx = f.x ?? 0.5, fy = f.y ?? (pic.naturalHeight > pic.naturalWidth ? 0.38 : 0.5);
+  for (const r of f.rects || []) {
+    const d = document.createElement('div');
+    d.className = 'fe-face';
+    Object.assign(d.style, { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
+    box.append(d);
+  }
+  const a = pic.naturalWidth / pic.naturalHeight;
+  const cw = a > fe.aspect ? fe.aspect / a : 1;
+  const ch = a > fe.aspect ? 1 : a / fe.aspect;
+  const left = Math.min(1 - cw, Math.max(0, fx - cw / 2));
+  const top = Math.min(1 - ch, Math.max(0, fy - ch / 2));
+  Object.assign(feEl('fe-crop').style, { left: `${left * 100}%`, top: `${top * 100}%`, width: `${cw * 100}%`, height: `${ch * 100}%` });
+  Object.assign(feEl('fe-dot').style, { left: `${fx * 100}%`, top: `${fy * 100}%` });
+  feEl('fe-info').innerHTML = f.manual
+    ? '📍 <strong>Manuell gesetzt</strong>'
+    : f.faces ? `☺ <strong>${f.faces} Gesicht${f.faces === 1 ? '' : 'er'} erkannt</strong> – Ausschnitt automatisch`
+    : f.error ? 'Analyse nicht möglich – Bildmitte'
+    : m.focus ? 'Kein Gesicht erkannt – Ausschnitt nach Bildinhalt'
+    : '⏳ Wird noch analysiert …';
+  feEl('fe-reset').disabled = !f.manual;
+  feEl('fe-prev').disabled = !currentMedia.list.slice(0, fe.i).some((x) => x.type === 'image');
+  feEl('fe-next').disabled = !currentMedia.list.slice(fe.i + 1).some((x) => x.type === 'image');
+}
+
+async function saveFocus(body) {
+  const m = currentMedia.list[fe.i];
+  try {
+    const r = await api('POST', '/focus', { folder: currentMedia.folder, name: m.name, ...body });
+    m.focus = r.focus;
+    drawFocus();
+    const tile = document.querySelector(`.media[data-i="${fe.i}"]`);
+    if (tile) { tile.querySelector('.fc')?.remove(); tile.insertAdjacentHTML('beforeend', focusBadge(m.focus)); }
+    toast(body.reset ? 'Automatischer Ausschnitt' : 'Bildausschnitt gespeichert');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+feEl('fe-img').addEventListener('click', (e) => {
+  const r = feEl('fe-pic').getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  const m = currentMedia.list[fe.i];
+  m.focus = { ...(m.focus || {}), x, y, manual: true };
+  drawFocus();
+  saveFocus({ x, y });
+});
+feEl('fe-reset').onclick = () => saveFocus({ reset: true });
+feEl('fe-close').onclick = () => { feEl('focus-modal').hidden = true; };
+feEl('focus-modal').addEventListener('click', (e) => { if (e.target.id === 'focus-modal') feEl('focus-modal').hidden = true; });
+feEl('fe-aspect').onchange = (e) => { fe.aspect = Number(e.target.value); drawFocus(); };
+const stepFocus = (dir) => {
+  for (let i = fe.i + dir; i >= 0 && i < currentMedia.list.length; i += dir) if (currentMedia.list[i].type === 'image') return openFocus(i);
+};
+feEl('fe-prev').onclick = () => stepFocus(-1);
+feEl('fe-next').onclick = () => stepFocus(1);
+addEventListener('keydown', (e) => {
+  if (feEl('focus-modal').hidden) return;
+  if (e.key === 'Escape') feEl('focus-modal').hidden = true;
+  if (e.key === 'ArrowRight') stepFocus(1);
+  if (e.key === 'ArrowLeft') stepFocus(-1);
+});
 
 async function uploadFiles(name, fileList) {
   const files = [...fileList];
@@ -685,6 +779,14 @@ async function renderDisplay() {
           ${sw('slideshow.kenBurns', 'Ken-Burns-Effekt (langsamer Zoom & Schwenk)')}
           ${sw('slideshow.blurBackground', 'Unscharfer Hintergrund bei eingepassten Bildern')}
         </div>
+        <hr>
+        <h2>Hochkant-Bilder &amp; Gesichter</h2>
+        <div class="stack">
+          ${sw('slideshow.portraitFill', 'Hochkant-Bilder bildschirmfüllend zeigen (statt mit unscharfem Rand)')}
+          ${sw('slideshow.faceFocus', 'Gesichter erkennen und im Bildausschnitt halten')}
+        </div>
+        <p class="muted small" style="margin-top:10px">Sind mehrere Personen übereinander abgebildet und passen nicht in den Ausschnitt, wird das Bild automatisch ganz gezeigt. Den Ausschnitt kannst du pro Bild anpassen: Ordner öffnen → Bild anklicken.</p>
+        <div class="note" id="face-status" style="margin-top:10px">Status wird geladen …</div>
       </div>
       <div class="cards">
         <div class="card">
@@ -705,6 +807,19 @@ async function renderDisplay() {
         </div>
       </div>
     </div>`;
+  const showFaces = async () => {
+    const el = $('#face-status');
+    if (!el) return;
+    try {
+      const f = await api('GET', '/faces');
+      el.innerHTML = !f.available
+        ? 'Gesichtserkennung ist per <code>FACE_DETECTION=false</code> abgeschaltet.'
+        : `${f.queue ? `⏳ Analysiere … noch ${f.queue} Bild${f.queue === 1 ? '' : 'er'} in der Warteschlange` : '✓ Alle angezeigten Bilder sind analysiert'} · ${f.cached} Bilder im Speicher${f.failed ? ` · ${f.failed} nicht lesbar` : ''}
+           <div style="margin-top:6px"><button class="btn sm ghost" data-action="faces-reset">Alle neu analysieren</button></div>`;
+    } catch { /* egal */ }
+  };
+  showFaces();
+  timers.push(setInterval(showFaces, 5000));
 }
 
 // ------------------------------------------------------------------ Ereignisse
@@ -774,6 +889,13 @@ async function setOverride(folder) {
 }
 
 const ACTIONS = {
+  'focus-edit'(el) { openFocus(Number(el.dataset.i)); },
+  async 'faces-reset'() {
+    if (!confirm('Alle Bilder neu analysieren? Manuell gesetzte Ausschnitte bleiben erhalten.')) return;
+    await api('POST', '/faces/reset');
+    toast('Analyse startet neu');
+    rerender();
+  },
   async 'logout-all'() {
     if (!confirm('Alle anderen angemeldeten Browser abmelden? (Bilderrahmen-Geräte bleiben freigeschaltet.)')) return;
     await api('POST', '/security/logout-all');

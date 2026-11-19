@@ -15,6 +15,8 @@ import {
 import { resolveActive, weekPreview } from './src/schedule.js';
 import { getWeather, geocode } from './src/weather.js';
 import { getEvents, refreshFeeds, feedStatus } from './src/calendar.js';
+import { initFaces, faceStatus, setManualFocus, renameFolderFocus, resetAutoFocus } from './src/faces.js';
+import { thumbnail } from './src/thumbs.js';
 import {
   initAuth, requireAdmin, requireDisplay, sameOrigin, securityHeaders, sessionOf, login, setup, clearSession,
   setupRequired, passwordFromEnv, getUsername, getDisplayAccess, getDisplayKey, changePassword,
@@ -28,6 +30,7 @@ const pkg = JSON.parse(await fs.readFile(path.join(__dirname, 'package.json'), '
 
 await initStore();
 await initAuth();
+await initFaces(() => touch()); // neue Fokuspunkte → Anzeigen aktualisieren
 try { await applyStorage(); } catch (e) { console.warn('[speicher] Start ohne Bilder-Speicher:', e.message); }
 
 const app = express();
@@ -129,6 +132,17 @@ display.get('/api/events', (req, res) => {
   req.on('close', () => clients.delete(res));
 });
 
+display.get('/thumb/:folder/*file', async (req, res, next) => {
+  const full = filePath(req.params.folder, [].concat(req.params.file).join('/'));
+  if (mediaType(full) !== 'image') throw new HttpError(404, 'Nicht gefunden');
+  try {
+    res.sendFile(await thumbnail(full, Number(req.query.w) || 400), { maxAge: '7d' });
+  } catch (e) {
+    if (e.code === 'ENOENT') throw new HttpError(404, 'Nicht gefunden');
+    res.sendFile(full, { maxAge: '1h' }); // Format, das sharp nicht kann → Original
+  }
+});
+
 display.get('/media/:folder/*file', (req, res, next) => {
   const full = filePath(req.params.folder, [].concat(req.params.file).join('/'));
   if (!mediaType(full)) throw new HttpError(404, 'Nicht gefunden');
@@ -205,6 +219,19 @@ admin.post('/calendar/sync', async (req, res) => {
 admin.get('/geocode', async (req, res) => {
   const q = String(req.query.q || '').trim();
   res.json(q.length < 2 ? [] : await geocode(q));
+});
+
+// ---- Fokuspunkte (Gesichter)
+admin.get('/faces', (req, res) => res.json(faceStatus()));
+admin.post('/faces/reset', async (req, res) => { await resetAutoFocus(); touch(); res.json(faceStatus()); });
+admin.post('/focus', async (req, res) => {
+  const { folder, name, x, y, reset } = req.body || {};
+  if (!(await folderExists(folder))) throw new HttpError(404, 'Ordner nicht gefunden');
+  filePath(folder, name); // Pfad prüfen
+  await setManualFocus(folder, name, reset ? null : { x, y });
+  touch();
+  const item = (await listMedia(folder, { fresh: true })).find((m) => m.name === name);
+  res.json({ ok: true, focus: item?.focus ?? null });
 });
 
 // ---- Zugang & Sicherheit
@@ -291,6 +318,7 @@ admin.patch('/folders/:name', requireWritable, async (req, res) => {
   if (!to) throw new HttpError(400, 'Ungültiger Ordnername');
   if (to !== from && (await folderExists(to))) throw new HttpError(409, 'Zielname existiert bereits');
   await fs.rename(folderPath(from), folderPath(to));
+  await renameFolderFocus(from, to);
   await updateConfig((c) => {
     if (c.schedule.defaultFolder === from) c.schedule.defaultFolder = to;
     if (c.schedule.override === from) c.schedule.override = to;
@@ -338,6 +366,7 @@ admin.post('/folders/:name/upload', requireWritable, async (req, res, next) => {
   next();
 }, upload.array('files'), async (req, res) => {
   for (const f of req.files || []) await fixOwner(f.path);
+  listMedia(req.params.name, { fresh: true }).catch(() => {}); // Gesichtserkennung sofort einreihen
   touch();
   res.json({ uploaded: (req.files || []).map((f) => f.filename), rejected: req.rejected || [] });
 });

@@ -172,6 +172,26 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .ev-item { display: grid; grid-template-columns: 1fr 150px 110px auto; gap: 8px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
 .ev-item .opts { grid-column: 1 / -1; display: flex; gap: 16px; align-items: center; }
 
+/* ------------------------------------------------------------ Fokus-Editor */
+.media { cursor: pointer; }
+.media .fc { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.6); border-radius: 6px; padding: 1px 6px; font-size: 11px; transition: .15s; }
+.media:hover .fc { opacity: 0; }
+.modal { position: fixed; inset: 0; z-index: 90; background: rgba(5,7,10,.78); display: grid; place-items: center; padding: 24px; backdrop-filter: blur(4px); }
+.modal[hidden] { display: none; }
+.modal-card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; width: min(1100px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; }
+.modal-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.modal-head .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 18px; padding: 18px; min-height: 0; }
+.fe-stage { display: grid; place-items: center; background: #07090c; border-radius: 10px; min-height: 300px; max-height: calc(100vh - 170px); overflow: hidden; }
+.fe-img { position: relative; max-width: 100%; max-height: calc(100vh - 170px); cursor: crosshair; overflow: hidden; }
+.fe-img img { display: block; max-width: 100%; max-height: calc(100vh - 170px); user-select: none; -webkit-user-drag: none; }
+.fe-crop { position: absolute; border: 2px solid #fff; border-radius: 3px; outline: 2000px solid rgba(0,0,0,.6); pointer-events: none; transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease; }
+.fe-face { position: absolute; border: 2px solid #3ccf8e; border-radius: 6px; pointer-events: none; }
+.fe-dot { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 3px solid #fff; background: rgba(106,167,255,.85); box-shadow: 0 0 0 2px rgba(0,0,0,.4); pointer-events: none; transition: all .25s ease; }
+.fe-side { display: flex; flex-direction: column; gap: 14px; }
+.fe-side .info { font-size: 13px; }
+@media (max-width: 900px) { .modal-body { grid-template-columns: 1fr; } }
+
 /* ------------------------------------------------------------ Benutzer / Zugang */
 .user-box { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
 .user-box span::before { content: "● "; color: var(--ok); font-size: 10px; }

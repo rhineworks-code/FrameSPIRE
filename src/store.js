@@ -20,6 +20,8 @@ export const DEFAULT_CONFIG = {
     transitionDuration: 1.5,   // Sekunden
     fit: 'smart',              // smart | cover | contain
     blurBackground: true,      // unscharfer Hintergrund bei "contain"
+    portraitFill: true,        // Hochkant-Bilder bildschirmfüllend, Ausschnitt nach Gesichtern
+    faceFocus: true,           // Gesichtserkennung für den Bildausschnitt
     kenBurns: true,            // langsamer Zoom/Schwenk
     shuffle: true,
   },
