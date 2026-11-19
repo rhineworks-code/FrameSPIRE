@@ -58,6 +58,9 @@ export function feedStatus(cfg) {
   });
 }
 
+/** Kürzel für den Kreis: eigenes Kürzel oder Anfangsbuchstabe des Namens. */
+export const shortOf = (src) => String(src?.short || '').trim().slice(0, 2) || (String(src?.name || '').trim().charAt(0) || '?').toUpperCase();
+
 const text = (v) => (v && typeof v === 'object' ? v.val : v) ?? '';
 
 function expand(data, from, to, src, out) {
@@ -69,7 +72,7 @@ function expand(data, from, to, src, out) {
       if (e > from && s < to) {
         out.push({
           title: String(text(summary) || 'Termin'), start: s.toISOString(), end: e.toISOString(), allDay,
-          location: text(location) || undefined, color: src.color || null, source: src.name || 'Kalender',
+          location: text(location) || undefined, color: src.color || null, source: src.name || 'Kalender', short: shortOf(src),
         });
       }
     };
@@ -90,7 +93,7 @@ function expand(data, from, to, src, out) {
   }
 }
 
-function expandLocal(list, from, to, out) {
+function expandLocal(list, from, to, out, sources = []) {
   for (const le of list || []) {
     if (!le?.title || !/^\d{4}-\d{2}-\d{2}$/.test(le.date || '')) continue;
     const [y, m, d] = le.date.split('-').map(Number);
@@ -107,10 +110,17 @@ function expandLocal(list, from, to, out) {
       const title = le.yearly && le.showAge && yy > y ? `${le.title} (${yy - y})` : le.title;
       out.push({
         title, start: s.toISOString(), end: e.toISOString(), allDay,
-        color: le.color || null, source: 'Lokal', icon: le.icon || (le.yearly ? '🎂' : null),
+        ...personOf(le, sources), icon: le.icon || (le.yearly ? '🎂' : null),
       });
     }
   }
+}
+
+/** Eigene Termine einer Person (= Kalender-Abo mit diesem Namen) zuordnen. */
+function personOf(le, sources) {
+  const src = le.person && sources.find((s) => s.name === le.person);
+  if (src) return { color: src.color || null, source: src.name, short: shortOf(src) };
+  return { color: le.color || null, source: 'Lokal', short: null };
 }
 
 export async function getEvents(cfg, now = new Date()) {
@@ -127,7 +137,7 @@ export async function getEvents(cfg, now = new Date()) {
     try { expand((await fetchIcs(src.url, maxAgeOf(cfg))).data, from, to, src, events); }
     catch (e) { errors.push({ source: src.name || src.url, error: e.message }); }
   }));
-  expandLocal(cfg.localEvents, from, to, events);
+  expandLocal(cfg.localEvents, from, to, events, cfg.icsUrls || []);
   events.sort((a, b) => new Date(a.start) - new Date(b.start) || (b.allDay - a.allDay));
   return { from: from.toISOString(), to: to.toISOString(), events, errors };
 }

@@ -12,6 +12,7 @@ Selbst gehosteter digitaler Bilderrahmen für die Wand – läuft als Docker-Con
   - 🕒 Uhr (optional mit Sekunden, Datum, Begrüßung)
   - ⛅ Wetter mit Vorhersage (Open-Meteo, kein API-Key) inkl. Ortssuche
   - 📅 Kalender: Monatsübersicht + anstehende Termine aus beliebig vielen iCal/ICS-Abos (Google, Nextcloud, iCloud, Outlook) sowie eigene Termine und Geburtstage (mit Altersanzeige)
+    - Jeder Termin zeigt einen farbigen Kreis mit dem Anfangsbuchstaben der Person (Name und Farbe des Kalender-Abos, optional eigenes Kürzel wie „An“). Eigene Termine lassen sich einer Person zuordnen; die Punkte in der Monatsübersicht zeigen, wer an welchem Tag Termine hat.
     - Abos werden im einstellbaren Takt (Standard: alle 2 Minuten) geprüft; Änderungen werden sofort an alle Anzeigen geschickt. „Jetzt synchronisieren“ holt sie auf Knopfdruck.
     - Hinweis Google Kalender: Google aktualisiert die geheime iCal-Adresse selbst nur verzögert (oft 15 Min. bis mehrere Stunden). Schneller geht es nur über andere Quellen (z. B. Nextcloud/CalDAV-Export).
   - ⏳ Countdown (z. B. „36 Tage bis Weihnachten“)

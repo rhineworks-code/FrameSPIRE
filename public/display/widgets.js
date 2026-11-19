@@ -17,6 +17,15 @@ const WMO = {
   85: ['🌨️', '🌨️', 'Schneeschauer'], 86: ['❄️', '❄️', 'Schneeschauer'],
   95: ['⛈️', '⛈️', 'Gewitter'], 96: ['⛈️', '⛈️', 'Gewitter mit Hagel'], 99: ['⛈️', '⛈️', 'Gewitter mit Hagel'],
 };
+/** Gut lesbare Schriftfarbe (hell/dunkel) für eine Hintergrundfarbe. */
+function textOn(hex) {
+  const m = /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(String(hex || ''));
+  if (!m) return '#fff';
+  const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#111' : '#fff';
+}
+const DEFAULT_COLOR = '#7cc4ff';
+
 const wmo = (code, isDay = true) => { const w = WMO[code] || ['🌡️', '🌡️', '–']; return { icon: isDay ? w[0] : w[1], text: w[2] }; };
 const deg = (v) => (v == null ? '–' : `${Math.round(v)}°`);
 
@@ -86,9 +95,13 @@ function calendar(el, c) {
     if (c.showMonth) {
       const first = new Date(today.getFullYear(), today.getMonth(), 1);
       const gridStart = new Date(first); gridStart.setDate(1 - ((first.getDay() + 6) % 7));
-      const marked = new Set();
+      const marked = new Map(); // Tag → Farben der Personen mit Terminen
       for (const e of events) {
-        for (let d = startOfDay(e.s); d < e.e; d.setDate(d.getDate() + 1)) marked.add(d.toDateString());
+        for (let d = startOfDay(e.s); d < e.e; d.setDate(d.getDate() + 1)) {
+          const k = d.toDateString();
+          if (!marked.has(k)) marked.set(k, new Set());
+          marked.get(k).add(e.color || DEFAULT_COLOR);
+        }
       }
       html += `<div class="month-title">${today.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</div><div class="grid">`;
       html += ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d) => `<div class="wd">${d}</div>`).join('');
@@ -96,8 +109,10 @@ function calendar(el, c) {
       for (let i = 0; i < weeks * 7; i++) {
         const d = new Date(gridStart); d.setDate(gridStart.getDate() + i);
         const cls = ['c', d.getMonth() !== today.getMonth() && 'other', sameDay(d, today) && 'today',
-          (d.getDay() === 0 || d.getDay() === 6) && 'we', marked.has(d.toDateString()) && 'has'].filter(Boolean).join(' ');
-        html += `<div class="${cls}">${d.getDate()}</div>`;
+          (d.getDay() === 0 || d.getDay() === 6) && 'we'].filter(Boolean).join(' ');
+        const colors = [...(marked.get(d.toDateString()) || [])].slice(0, 3);
+        const dots = colors.length ? `<span class="dots">${colors.map((c) => `<i style="background:${esc(c)}"></i>`).join('')}</span>` : '';
+        html += `<div class="${cls}">${d.getDate()}${dots}</div>`;
       }
       html += '</div>';
     }
@@ -115,7 +130,11 @@ function calendar(el, c) {
           : day.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'short' });
         if (group !== lastGroup) { html += `<div class="group">${group}</div>`; lastGroup = group; }
         const time = `${pad(e.s.getHours())}:${pad(e.s.getMinutes())}`;
-        html += `<div class="ev" style="--c:${esc(e.color || '#7cc4ff')}"><span class="bar"></span>${e.allDay ? '' : `<span class="t">${time}</span>`}<span class="n">${e.icon ? e.icon + ' ' : ''}${esc(e.title)}</span></div>`;
+        const color = e.color || DEFAULT_COLOR;
+        const badge = e.short
+          ? `<span class="who" style="background:${esc(color)};color:${textOn(color)}" title="${esc(e.source)}">${esc(e.short)}</span>`
+          : `<span class="who none" style="border-color:${esc(color)}">${e.icon || '•'}</span>`;
+        html += `<div class="ev">${badge}${e.allDay ? '' : `<span class="t">${time}</span>`}<span class="n">${e.icon && e.short ? e.icon + ' ' : ''}${esc(e.title)}</span></div>`;
       }
       html += '</div>';
     }

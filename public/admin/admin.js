@@ -660,6 +660,8 @@ function ruleHTML(r, i) {
 }
 
 // ------------------------------------------------------------------ Widgets
+const shortLabel = (c) => String(c.short || '').trim().slice(0, 2) || (String(c.name || '').trim().charAt(0) || '?').toUpperCase();
+
 const TEMPLATES = {
   ics: () => ({ name: 'Kalender', url: '', color: PALETTE[cfg.widgets.calendar.icsUrls.length % PALETTE.length], enabled: true }),
   local: () => ({ id: uid(), title: '', date: ymd(new Date()), time: '', yearly: false, showAge: false }),
@@ -725,12 +727,14 @@ async function renderWidgets() {
           </div>
           <hr>
           <h3>Kalender-Abos (iCal / ICS)</h3>
-          <p class="muted small">Google, Nextcloud, iCloud, Outlook … – die geheime iCal-Adresse eintragen.</p>
+          <p class="muted small">Google, Nextcloud, iCloud, Outlook … – die geheime iCal-Adresse eintragen. Name, Farbe und Kürzel erscheinen als Kreis vor jedem Termin (z. B. <strong>A</strong> für Alex).</p>
           <div class="list-edit">
             ${w.calendar.icsUrls.map((c, i) => `
               <div class="item">
-                <input type="color" data-bind="widgets.calendar.icsUrls.${i}.color" value="${esc(c.color || '#6aa7ff')}">
-                <input type="text" data-bind="widgets.calendar.icsUrls.${i}.name" value="${esc(c.name)}" placeholder="Name" style="width:120px">
+                <span class="who-prev" style="background:${esc(c.color || '#6aa7ff')}">${esc(shortLabel(c))}</span>
+                <input type="color" data-bind="widgets.calendar.icsUrls.${i}.color" value="${esc(c.color || '#6aa7ff')}" data-who>
+                <input type="text" data-bind="widgets.calendar.icsUrls.${i}.name" value="${esc(c.name)}" placeholder="Name, z. B. Alex" style="width:120px" data-who>
+                <input type="text" data-bind="widgets.calendar.icsUrls.${i}.short" value="${esc(c.short || '')}" placeholder="${esc(shortLabel({ name: c.name }))}" maxlength="2" title="Kürzel (1–2 Zeichen), leer = Anfangsbuchstabe" style="width:46px;text-align:center" data-who>
                 <input type="url" data-bind="widgets.calendar.icsUrls.${i}.url" value="${esc(c.url)}" placeholder="https://… .ics" style="flex:1">
                 <button class="btn icon sm danger" data-action="list-del" data-list="widgets.calendar.icsUrls" data-i="${i}">✕</button>
               </div>`).join('')}
@@ -750,6 +754,12 @@ async function renderWidgets() {
                 <input type="time" data-bind="widgets.calendar.localEvents.${i}.time" value="${esc(e.time)}" title="leer = ganztägig">
                 <button class="btn icon sm danger" data-action="list-del" data-list="widgets.calendar.localEvents" data-i="${i}">✕</button>
                 <div class="opts">
+                  <label class="small muted" style="display:flex;gap:6px;align-items:center">Person
+                    <select data-bind="widgets.calendar.localEvents.${i}.person" style="width:auto">
+                      <option value="">– keine –</option>
+                      ${w.calendar.icsUrls.filter((c) => c.name).map((c) => `<option ${e.person === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+                    </select>
+                  </label>
                   <label class="switch small"><input type="checkbox" data-bind="widgets.calendar.localEvents.${i}.yearly" data-rerender ${e.yearly ? 'checked' : ''}> jährlich wiederholen</label>
                   ${e.yearly ? `<label class="switch small"><input type="checkbox" data-bind="widgets.calendar.localEvents.${i}.showAge" ${e.showAge ? 'checked' : ''}> Alter anzeigen</label>` : ''}
                   <span class="muted small">Uhrzeit leer = ganztägig</span>
@@ -860,6 +870,15 @@ view.addEventListener('input', (e) => {
   else val = el.value;
   setPath(cfg, el.dataset.bind, val);
   if (el.type === 'range') { const out = el.parentElement.querySelector('.out'); if (out) out.textContent = (FORMATTERS[el.dataset.fmt] || String)(val); }
+  if ('who' in el.dataset) { // Vorschau-Kreis und Kürzel-Platzhalter live aktualisieren
+    const item = el.closest('.item');
+    const i = el.dataset.bind.split('.')[3];
+    const c = cfg.widgets.calendar.icsUrls[i];
+    const prev = item.querySelector('.who-prev');
+    prev.textContent = shortLabel(c);
+    prev.style.background = c.color || '#6aa7ff';
+    item.querySelector('[data-bind$=".short"]').placeholder = shortLabel({ name: c.name });
+  }
   scheduleSave(el.dataset.bind.split('.')[0]);
 });
 
