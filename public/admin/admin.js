@@ -297,6 +297,8 @@ async function renderFolder(name) {
 
 function focusBadge(f) {
   if (!f) return '';
+  if (f.fit === 'full') return '<span class="fc">⛶ ganz</span>';
+  if (f.fit === 'fill') return `<span class="fc">▣ füllen${f.manual ? ' · 📍' : ''}</span>`;
   if (f.manual) return '<span class="fc">📍 manuell</span>';
   if (f.faces) return `<span class="fc">☺ ${f.faces}</span>`;
   return '';
@@ -332,7 +334,21 @@ function drawFocus() {
     Object.assign(d.style, { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
     box.append(d);
   }
+  // Darstellung: so, wie die Anzeige es entscheiden würde
+  const fit = f.fit || 'auto';
+  document.querySelectorAll('#fe-fit button').forEach((b) => b.classList.toggle('on', b.dataset.fit === fit));
   const a = pic.naturalWidth / pic.naturalHeight;
+  const ss = cfg.slideshow;
+  const similar = Math.abs(Math.log(a / fe.aspect)) < 0.28;
+  let full = fit === 'full' || (fit === 'auto' && (ss.fit === 'contain' || (ss.fit !== 'cover' && !similar && ss.portraitFill === false)));
+  if (fit === 'auto' && !full && ss.fit === 'smart' && !similar && f.box && !f.manual) {
+    const vx = a > fe.aspect ? fe.aspect / a : 1, vy = a > fe.aspect ? 1 : a / fe.aspect;
+    if (f.box.h > vy * 1.02 || f.box.w > vx * 1.02) full = true; // Gesichter passen nicht → ganz
+  }
+  box.classList.toggle('full', full);
+  feEl('fe-fit-hint').textContent = fit === 'full' ? 'Wird immer komplett gezeigt – mit unscharfem Rand, wenn das Format nicht passt.'
+    : fit === 'fill' ? 'Füllt immer den ganzen Bildschirm – der Rahmen zeigt den Ausschnitt.'
+    : full ? 'Nach den allgemeinen Einstellungen: wird ganz gezeigt.' : 'Nach den allgemeinen Einstellungen: füllt den Bildschirm.';
   const cw = a > fe.aspect ? fe.aspect / a : 1;
   const ch = a > fe.aspect ? 1 : a / fe.aspect;
   const left = Math.min(1 - cw, Math.max(0, fx - cw / 2));
@@ -346,6 +362,7 @@ function drawFocus() {
     : m.focus ? 'Kein Gesicht erkannt – Ausschnitt nach Bildinhalt'
     : '⏳ Wird noch analysiert …';
   feEl('fe-reset').disabled = !f.manual;
+  feEl('fe-reset').textContent = 'Mittelpunkt automatisch (Gesichter)';
   feEl('fe-prev').disabled = !currentMedia.list.slice(0, fe.i).some((x) => x.type === 'image');
   feEl('fe-next').disabled = !currentMedia.list.slice(fe.i + 1).some((x) => x.type === 'image');
 }
@@ -358,11 +375,13 @@ async function saveFocus(body) {
     drawFocus();
     const tile = document.querySelector(`.media[data-i="${fe.i}"]`);
     if (tile) { tile.querySelector('.fc')?.remove(); tile.insertAdjacentHTML('beforeend', focusBadge(m.focus)); }
-    toast(body.reset ? 'Automatischer Ausschnitt' : 'Bildausschnitt gespeichert');
+    toast(body.fit ? { auto: 'Darstellung: wie eingestellt', fill: 'Darstellung: Bildschirm füllen', full: 'Darstellung: ganzes Bild' }[body.fit]
+      : body.reset ? 'Automatischer Ausschnitt' : 'Bildausschnitt gespeichert');
   } catch (e) { toast(e.message, 'error'); }
 }
 
 feEl('fe-img').addEventListener('click', (e) => {
+  if (feEl('fe-img').classList.contains('full')) return; // ganzes Bild: kein Ausschnitt
   const r = feEl('fe-pic').getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return;
@@ -372,6 +391,14 @@ feEl('fe-img').addEventListener('click', (e) => {
   saveFocus({ x, y });
 });
 feEl('fe-reset').onclick = () => saveFocus({ reset: true });
+feEl('fe-fit').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-fit]');
+  if (!b) return;
+  const m = currentMedia.list[fe.i];
+  m.focus = { ...(m.focus || {}), fit: b.dataset.fit === 'auto' ? undefined : b.dataset.fit };
+  drawFocus();
+  saveFocus({ fit: b.dataset.fit });
+});
 feEl('fe-close').onclick = () => { feEl('focus-modal').hidden = true; };
 feEl('focus-modal').addEventListener('click', (e) => { if (e.target.id === 'focus-modal') feEl('focus-modal').hidden = true; });
 feEl('fe-aspect').onchange = (e) => { fe.aspect = Number(e.target.value); drawFocus(); };

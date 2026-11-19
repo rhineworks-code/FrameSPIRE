@@ -17,7 +17,7 @@ Selbst gehosteter digitaler Bilderrahmen für die Wand – läuft als Docker-Con
   - ⏳ Countdown (z. B. „36 Tage bis Weihnachten“)
   - 📝 Notiz / Text
 - **Diashow**: Überblenden, Zoom, Schieben; Ken-Burns-Effekt; Zufallsreihenfolge.
-- **Hochkant-Bilder bildschirmfüllend mit Gesichtserkennung**: Der Server erkennt Gesichter (einmalig im Hintergrund) und wählt den Bildausschnitt so, dass sie im Bild bleiben; der Ken-Burns-Zoom zoomt auf sie. Ohne Gesichter entscheidet der Bildinhalt. Würden mehrere Personen abgeschnitten, wird das Bild ganz gezeigt. Pro Bild lässt sich der Ausschnitt per Klick festlegen (Ordner öffnen → Bild anklicken). Alternativ: Hochkant-Bilder ganz mit unscharfem Rand zeigen.
+- **Hochkant-Bilder bildschirmfüllend mit Gesichtserkennung**: Der Server erkennt Gesichter (einmalig im Hintergrund) und wählt den Bildausschnitt so, dass sie im Bild bleiben; der Ken-Burns-Zoom zoomt auf sie. Ohne Gesichter entscheidet der Bildinhalt. Würden mehrere Personen abgeschnitten, wird das Bild ganz gezeigt. Pro Bild lässt sich im Fokus-Editor (Ordner öffnen → Bild anklicken) der Mittelpunkt per Klick setzen und die Darstellung wählen: *Automatisch*, *Füllen* oder *Ganzes Bild* (komplett mit unscharfem Rand, z. B. für Bilder mit vielen Details) – das hat Vorrang vor der allgemeinen Einstellung.
 - **Nachtmodus**: dunkelt den Bildschirm zeitgesteuert ab.
 - **Live**: Änderungen erscheinen sofort auf allen Anzeigen (Server-Sent Events). Fernbedienung aus der Verwaltung: weiter / zurück / neu laden.
 - **Anmeldung** mit eigener Login-Seite – geeignet für den Zugriff über HTTPS aus dem Internet (siehe unten).

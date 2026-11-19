@@ -35,6 +35,15 @@
         <div class="fe-stage"><div class="fe-img" id="fe-img"><img id="fe-pic" alt=""><div class="fe-crop" id="fe-crop"></div><div class="fe-dot" id="fe-dot"></div></div></div>
         <div class="fe-side">
           <div><h3>Bildausschnitt</h3><p class="muted small" style="margin:0">Der helle Rahmen zeigt, was auf dem Bildschirm zu sehen ist. Klicke auf die Stelle, die im Mittelpunkt stehen soll.</p></div>
+          <div>
+            <h3>Darstellung dieses Bildes</h3>
+            <div class="seg" id="fe-fit">
+              <button type="button" data-fit="auto">Automatisch</button>
+              <button type="button" data-fit="fill">Füllen</button>
+              <button type="button" data-fit="full">Ganzes Bild</button>
+            </div>
+            <p class="muted small" id="fe-fit-hint" style="margin:8px 0 0"></p>
+          </div>
           <label class="field">Bildschirmformat
             <select id="fe-aspect">
               <option value="1.7778">16:9 quer (TV, Monitor)</option>

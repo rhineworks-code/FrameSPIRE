@@ -91,6 +91,9 @@ function visibleFraction(w, h) {
 }
 
 function fitMode(ss, w, h, focus, isImage) {
+  // Pro Bild festgelegt (Fokus-Editor) hat Vorrang vor der allgemeinen Einstellung
+  if (focus?.fit === 'full') return 'contain';
+  if (focus?.fit === 'fill') return 'cover';
   if (ss.fit === 'cover' || ss.fit === 'contain') return ss.fit;
   if (!w || !h) return 'cover';
   const diff = Math.abs(Math.log((w / h) / (innerWidth / innerHeight)));
@@ -123,10 +126,14 @@ function placeFocus(fg, w, h, focus) {
 /** Fokus kam erst nach dem Anzeigen an (frisch hochgeladen) → Ausschnitt sanft nachführen. */
 function refocusCurrent() {
   const c = S.shown;
-  if (!c || c.mode !== 'cover' || !S.cfg || S.cfg.slideshow.faceFocus === false) return;
-  const f = S.focus[c.item.name];
-  if (!f || JSON.stringify(f) === c.focusKey) return;
-  c.focusKey = JSON.stringify(f);
+  if (!c || c.item.type !== 'image' || !S.cfg) return;
+  const raw = S.focus[c.item.name];
+  if (!raw || JSON.stringify(raw) === c.focusKey) return;
+  c.focusKey = JSON.stringify(raw);
+  // Darstellung für dieses Bild geändert (füllen ↔ ganz)? → neu einblenden
+  if (fitMode(S.cfg.slideshow, c.w, c.h, raw, true) !== c.mode) { show(c.item); return; }
+  if (c.mode !== 'cover' || S.cfg.slideshow.faceFocus === false) return;
+  const f = raw;
   const origin = placeFocus(c.fg, c.w, c.h, f);
   if (c.fg.closest('.kb')) c.fg.style.transformOrigin = `${origin.x}% ${origin.y}%`;
 }
@@ -167,11 +174,12 @@ async function show(item) {
   fg.className = 'fg';
 
   const w = fg.naturalWidth || fg.videoWidth, h = fg.naturalHeight || fg.videoHeight;
-  const focus = ss.faceFocus === false ? null : (S.focus[item.name] ?? item.focus);
+  const rawFocus = S.focus[item.name] ?? item.focus;
+  const focus = ss.faceFocus === false ? (rawFocus?.fit ? { fit: rawFocus.fit } : null) : rawFocus;
   const mode = fitMode(ss, w, h, focus, item.type === 'image');
   slide.classList.add(mode);
   const origin = mode === 'cover' && item.type === 'image' ? placeFocus(fg, w, h, focus) : null;
-  S.shown = { item, fg, w, h, mode, focusKey: JSON.stringify(focus ?? null) };
+  S.shown = { item, fg, w, h, mode, focusKey: JSON.stringify(rawFocus ?? null) };
   if (mode === 'contain' && ss.blurBackground && item.type === 'image') {
     const bg = new Image(); bg.src = item.url; bg.className = 'bg'; slide.append(bg);
   }

@@ -1,6 +1,6 @@
 // Fokuspunkte für Bilder: automatisch (Gesichtserkennung) oder manuell gesetzt.
 //   data/cache/focus.json   – automatische Ergebnisse (Schlüssel: Pfad + Größe + Änderungszeit)
-//   data/focus-manual.json  – manuell gesetzte Punkte (Schlüssel: Ordner/Datei)
+//   data/focus-manual.json  – pro Bild von Hand: Mittelpunkt {x,y} und/oder Darstellung fit (fill|full)
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fork } from 'node:child_process';
@@ -56,8 +56,11 @@ export function focusFor(folder, file, m, analyze = true) {
   const man = manual[`${folder}/${m.name}`];
   const a = auto[keyOf(file, m)];
   if (!a && analyze && enabled()) enqueue(file, m);
-  if (man) return { ...(a || {}), x: man.x, y: man.y, manual: true };
-  return a ? { ...a } : null;
+  if (!a && !man) return null;
+  const out = { ...(a || {}) };
+  if (man?.x != null) Object.assign(out, { x: man.x, y: man.y, manual: true });
+  if (man?.fit) out.fit = man.fit;
+  return out;
 }
 
 function enqueue(file, m) {
@@ -113,10 +116,24 @@ async function saveManual() {
   await fs.rename(MANUAL_FILE + '.tmp', MANUAL_FILE);
 }
 
-export async function setManualFocus(folder, name, point) {
+const clamp01 = (v) => Math.min(1, Math.max(0, Number(v)));
+
+/**
+ * Einstellungen pro Bild ändern:
+ *   { x, y }        – Mittelpunkt setzen        { resetPoint: true } – wieder automatisch
+ *   { fit: 'fill' } – immer bildschirmfüllend   { fit: 'full' } – immer ganzes Bild   { fit: 'auto' } – wie eingestellt
+ */
+export async function setManualFocus(folder, name, change = {}) {
   const k = `${folder}/${name}`;
-  if (point) manual[k] = { x: Math.min(1, Math.max(0, Number(point.x))), y: Math.min(1, Math.max(0, Number(point.y))) };
-  else delete manual[k];
+  const e = { ...(manual[k] || {}) };
+  if (change.resetPoint) { delete e.x; delete e.y; }
+  else if (Number.isFinite(Number(change.x)) && Number.isFinite(Number(change.y)) && change.x !== null && change.y !== null) {
+    e.x = clamp01(change.x); e.y = clamp01(change.y);
+  }
+  if (change.fit !== undefined) {
+    if (['fill', 'full'].includes(change.fit)) e.fit = change.fit; else delete e.fit;
+  }
+  if (Object.keys(e).length) manual[k] = e; else delete manual[k];
   await saveManual();
 }
 

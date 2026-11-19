@@ -225,10 +225,11 @@ admin.get('/geocode', async (req, res) => {
 admin.get('/faces', (req, res) => res.json(faceStatus()));
 admin.post('/faces/reset', async (req, res) => { await resetAutoFocus(); touch(); res.json(faceStatus()); });
 admin.post('/focus', async (req, res) => {
-  const { folder, name, x, y, reset } = req.body || {};
+  const { folder, name, x, y, reset, fit } = req.body || {};
   if (!(await folderExists(folder))) throw new HttpError(404, 'Ordner nicht gefunden');
   filePath(folder, name); // Pfad prüfen
-  await setManualFocus(folder, name, reset ? null : { x, y });
+  if (fit !== undefined && !['auto', 'fill', 'full'].includes(fit)) throw new HttpError(400, 'Ungültige Darstellung');
+  await setManualFocus(folder, name, { x, y, fit, resetPoint: !!reset });
   touch();
   const item = (await listMedia(folder, { fresh: true })).find((m) => m.name === name);
   res.json({ ok: true, focus: item?.focus ?? null });
