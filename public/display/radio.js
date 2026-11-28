@@ -1,5 +1,5 @@
 // Radio-Player der Anzeige. Ein einziges <audio>-Element für die ganze Seite – unabhängig davon,
-// wie oft Widgets neu aufgebaut werden. Der Stream kommt über den WallFrame-Server (/api/radio/stream).
+// wie oft Widgets neu aufgebaut werden. Der Stream kommt über den FrameSPIRE-Server (/api/radio/stream).
 const isPreview = new URLSearchParams(location.search).has('preview');
 
 const audio = new Audio();

@@ -5,7 +5,7 @@ import https from 'node:https';
 import { Transform } from 'node:stream';
 import { PRESETS } from './radio-stations.js';
 
-const UA = 'WallFrame/0.1 (+https://github.com)';
+const UA = 'FrameSPIRE/0.1 (+https://github.com)';
 const DIRECTORY_HOSTS = ['de1.api.radio-browser.info', 'de2.api.radio-browser.info', 'nl1.api.radio-browser.info', 'at1.api.radio-browser.info'];
 const RESOLVE_TTL = 12 * 3600e3;
 

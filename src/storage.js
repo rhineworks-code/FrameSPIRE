@@ -12,7 +12,7 @@ import { DATA_DIR, getConfig } from './store.js';
 const run = promisify(execFile);
 
 export const LOCAL_ROOT = path.join(DATA_DIR, 'media');
-const SMB_MOUNT = process.env.SMB_MOUNT_DIR || '/mnt/wallframe-smb';
+const SMB_MOUNT = process.env.SMB_MOUNT_DIR || '/mnt/framespire-smb';
 const SMB_TEST = `${SMB_MOUNT}-test`;
 const PUID = Number(process.env.PUID || 1000);
 const PGID = Number(process.env.PGID || 1000);
@@ -81,7 +81,7 @@ async function mountSmb(smb, target, readOnly) {
   let credFile = null;
   if (smb.username) {
     // Zugangsdaten über eine kurzlebige Datei, damit das Passwort nicht in der Prozessliste steht
-    credFile = path.join(os.tmpdir(), `wallframe-${process.pid}-${Date.now()}.cred`);
+    credFile = path.join(os.tmpdir(), `framespire-${process.pid}-${Date.now()}.cred`);
     const lines = [`username=${smb.username}`, `password=${smb.password || ''}`];
     if (smb.domain) lines.push(`domain=${smb.domain}`);
     await fs.writeFile(credFile, lines.join('\n') + '\n', { mode: 0o600 });
@@ -114,7 +114,7 @@ async function dirsIn(dir) {
 }
 
 async function canWrite(dir) {
-  const f = path.join(dir, `.wallframe-${Date.now()}`);
+  const f = path.join(dir, `.framespire-${Date.now()}`);
   try { await fs.writeFile(f, ''); await fs.rm(f); return true; } catch { return false; }
 }
 

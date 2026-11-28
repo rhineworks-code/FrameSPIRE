@@ -471,7 +471,7 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`WallFrame ${pkg.version} (${updater.current.sha.slice(0, 7)}) läuft auf Port ${PORT}`);
+  console.log(`FrameSPIRE ${pkg.version} (${updater.current.sha.slice(0, 7)}) läuft auf Port ${PORT}`);
   console.log(`  Anzeige:    http://localhost:${PORT}/`);
   console.log(`  Verwaltung: http://localhost:${PORT}/admin/`);
   console.log(`  Daten:      ${DATA_DIR}`);

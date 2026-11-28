@@ -1,5 +1,5 @@
 #!/bin/sh
-# WallFrame aktualisieren: Einstellungen sichern, neuen Code + neues Image holen, Container neu starten.
+# FrameSPIRE aktualisieren: Einstellungen sichern, neuen Code + neues Image holen, Container neu starten.
 # Aufruf im Projektordner:  ./update.sh
 set -e
 cd "$(dirname "$0")"
@@ -40,4 +40,4 @@ docker compose pull
 docker compose up -d
 docker image prune -f >/dev/null
 echo "Fertig. Version: $(git rev-parse --short HEAD 2>/dev/null || echo unbekannt)"
-docker compose logs --tail 3 wallframe 2>/dev/null | tail -3
+docker compose logs --tail 3 framespire 2>/dev/null | tail -3

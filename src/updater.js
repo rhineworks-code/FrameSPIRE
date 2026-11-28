@@ -1,5 +1,5 @@
 // Update aus der App: prüft auf GitHub, ob ein neues Docker-Image gebaut wurde,
-// und stößt auf Wunsch den Updater-Container (Watchtower) an, der das Image zieht und WallFrame neu startet.
+// und stößt auf Wunsch den Updater-Container (Watchtower) an, der das Image zieht und FrameSPIRE neu startet.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { DATA_DIR } from './store.js';
 
 const run = promisify(execFile);
-const REPO = process.env.UPDATE_REPO ?? 'rhineworks-code/wallframe';
+const REPO = process.env.UPDATE_REPO ?? 'rhineworks-code/FrameSPIRE';
 const API = (process.env.UPDATE_API || 'https://api.github.com').replace(/\/$/, '');
 const UPDATE_URL = process.env.UPDATE_URL || '';
 const UPDATE_TOKEN = process.env.UPDATE_TOKEN || '';
@@ -25,7 +25,7 @@ const available = () => !!latest && current.sha !== 'dev' && latest.sha !== curr
 
 async function gh(p) {
   const r = await fetch(`${API}/repos/${REPO}${p}`, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'wallframe-updater' },
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'framespire-updater' },
     signal: AbortSignal.timeout(10000),
   });
   if (r.status === 404) throw new Error(`Repo ${REPO} nicht gefunden (öffentlich?)`);
@@ -94,7 +94,7 @@ export async function apply() {
     return { started: true, finished: true }; // schnell fertig = nichts zu tun oder sehr schnell
   } catch (e) {
     if (e.status) throw e;
-    if (e.name === 'TimeoutError' || e.name === 'AbortError') return { started: true }; // läuft – WallFrame startet gleich neu
+    if (e.name === 'TimeoutError' || e.name === 'AbortError') return { started: true }; // läuft – FrameSPIRE startet gleich neu
     throw httpError(502, `Updater nicht erreichbar (${e.cause?.code || e.message}).`);
   }
 }

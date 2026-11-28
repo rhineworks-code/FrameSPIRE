@@ -80,7 +80,7 @@ export async function initAuth() {
     if (err) console.warn(`[anmeldung] ADMIN_PASSWORD ist schwach: ${err}`);
   } else if (!auth.passHash) {
     setupCode = String(crypto.randomInt(0, 1e8)).padStart(8, '0').replace(/(\d{4})(\d{4})/, '$1-$2');
-    const lines = ['WallFrame: noch kein Passwort festgelegt.', `Einrichtungscode: ${setupCode}`, 'Im Browser /login öffnen und den Code eingeben.'];
+    const lines = ['FrameSPIRE: noch kein Passwort festgelegt.', `Einrichtungscode: ${setupCode}`, 'Im Browser /login öffnen und den Code eingeben.'];
     console.log(`┌${'─'.repeat(52)}┐`);
     for (const l of lines) console.log(`│ ${l.padEnd(50)} │`);
     console.log(`└${'─'.repeat(52)}┘`);
@@ -210,7 +210,7 @@ export async function setup(req, res, { code, username, password }) {
   if (!safeEqual(clean(code), clean(setupCode))) {
     registerFail(ip);
     await delay(500);
-    return { ok: false, status: 401, error: 'Einrichtungscode falsch. Er steht im Container-Log (docker logs wallframe).' };
+    return { ok: false, status: 401, error: 'Einrichtungscode falsch. Er steht im Container-Log (docker logs framespire).' };
   }
   const name = String(username || '').trim();
   if (!/^[\w.\-@]{3,40}$/.test(name)) return { ok: false, status: 400, error: 'Benutzername: 3–40 Zeichen, Buchstaben, Zahlen, . _ - @' };

@@ -1,4 +1,4 @@
-# WallFrame
+# FrameSPIRE
 
 Selbst gehosteter digitaler Bilderrahmen für die Wand – läuft als Docker-Container, wird über eine Weboberfläche verwaltet und auf jedem Gerät mit Browser angezeigt (Tablet, Raspberry Pi im Kiosk-Modus, alter Laptop, Smart-TV).
 
@@ -27,17 +27,17 @@ Selbst gehosteter digitaler Bilderrahmen für die Wand – läuft als Docker-Con
 ## Installation
 
 ```bash
-git clone https://github.com/rhineworks-code/wallframe.git ~/wallframe
-cd ~/wallframe
+git clone https://github.com/rhineworks-code/FrameSPIRE.git ~/framespire
+cd ~/framespire
 ./update.sh
 ```
 
-`update.sh` legt beim ersten Mal `.env` aus `.env.example` an (eigene Einstellungen wie `HOST_PORT`, Passwort, Zeitzone – wird von Updates nie überschrieben), erzeugt das Token für den Updater, zieht das fertige Image von `ghcr.io/rhineworks-code/wallframe` und startet WallFrame.
+`update.sh` legt beim ersten Mal `.env` aus `.env.example` an (eigene Einstellungen wie `HOST_PORT`, Passwort, Zeitzone – wird von Updates nie überschrieben), erzeugt das Token für den Updater, zieht das fertige Image von `ghcr.io/rhineworks-code/framespire` und startet FrameSPIRE.
 
 - Anzeige: `http://<server>:8060/`
 - Verwaltung: `http://<server>:8060/admin/`
 
-Beim ersten Start steht im Log ein **Einrichtungscode** (`docker logs wallframe`). Damit legst du unter `/login` Benutzername und Passwort an.
+Beim ersten Start steht im Log ein **Einrichtungscode** (`docker logs framespire`). Damit legst du unter `/login` Benutzername und Passwort an.
 
 ## Update
 
@@ -49,7 +49,7 @@ Beim ersten Start steht im Log ein **Einrichtungscode** (`docker logs wallframe`
 
 Das Skript sichert die Einstellungen nach `backups/` (Konfiguration, Anmeldung, Bildausschnitte – ohne Bilder, die letzten 5 bleiben), holt den neuen Stand von GitHub, zieht das neue Image und startet neu.
 
-**Aus der Verwaltung** (System & Update): WallFrame prüft alle 6 Stunden, ob auf GitHub ein neues Image gebaut wurde, zeigt die Änderungen und markiert den Menüpunkt mit einem Punkt. „Jetzt aktualisieren“ sichert die Einstellungen und stößt den Updater-Container an (Watchtower, nur intern erreichbar, nur für WallFrame zuständig). Verwaltung und Bilderrahmen laden sich nach dem Neustart von selbst neu. Voraussetzung: `./update.sh` wurde einmal ausgeführt (legt `UPDATE_TOKEN` an).
+**Aus der Verwaltung** (System & Update): FrameSPIRE prüft alle 6 Stunden, ob auf GitHub ein neues Image gebaut wurde, zeigt die Änderungen und markiert den Menüpunkt mit einem Punkt. „Jetzt aktualisieren“ sichert die Einstellungen und stößt den Updater-Container an (Watchtower, nur intern erreichbar, nur für FrameSPIRE zuständig). Verwaltung und Bilderrahmen laden sich nach dem Neustart von selbst neu. Voraussetzung: `./update.sh` wurde einmal ausgeführt (legt `UPDATE_TOKEN` an).
 
 Neue Versionen entstehen automatisch: Jeder Push auf `main` baut über GitHub Actions ein Image für amd64 und arm64.
 
@@ -57,18 +57,18 @@ Neue Versionen entstehen automatisch: Jeder Push auf `main` baut über GitHub Ac
 
 ## Speicherort der Bilder
 
-In der Verwaltung unter **Speicherort** wählbar. Jeder Unterordner wird in WallFrame zu einem eigenen Ordner (Diashow).
+In der Verwaltung unter **Speicherort** wählbar. Jeder Unterordner wird in FrameSPIRE zu einem eigenen Ordner (Diashow).
 
 | Modus | Wo liegen die Bilder? | Voraussetzung |
 |---|---|---|
 | **Lokal** | `data/media/<Ordner>/` im Docker-Volume | – |
-| **Netzwerk (SMB)** | Samba-/Windows-Freigabe, z. B. `//192.168.1.10/photo/WallFrame` | `cap_add: SYS_ADMIN, DAC_READ_SEARCH` (in `docker-compose.yml` bereits gesetzt) |
+| **Netzwerk (SMB)** | Samba-/Windows-Freigabe, z. B. `//192.168.1.10/photo/FrameSPIRE` | `cap_add: SYS_ADMIN, DAC_READ_SEARCH` (in `docker-compose.yml` bereits gesetzt) |
 | **Eigener Pfad** | Beliebiger Pfad im Container, z. B. `/mnt/network` | Volume in `docker-compose.yml` einbinden |
 
 **Netzwerk (SMB)**: Server, Freigabe, optional Unterordner, Benutzer und Passwort eintragen → „Verbindung testen“ → „Übernehmen“. Der Container bindet die Freigabe selbst ein und verbindet sich automatisch neu, wenn der NAS neu startet. Fehler werden verständlich angezeigt (falsches Passwort, Freigabe nicht gefunden, Server nicht erreichbar, falsche SMB-Version).
 
 **Optionen** (für Netzwerk und eigenen Pfad):
-- *Nur lesen*: WallFrame lädt nichts hoch und löscht nichts – die Bilder werden direkt am NAS gepflegt. Empfehlung: einen eigenen NAS-Benutzer nur mit Leserechten anlegen.
+- *Nur lesen*: FrameSPIRE lädt nichts hoch und löscht nichts – die Bilder werden direkt am NAS gepflegt. Empfehlung: einen eigenen NAS-Benutzer nur mit Leserechten anlegen.
 - *Unterordner einbeziehen*: Ordner „Urlaub“ zeigt auch alle Bilder aus „Urlaub/2024“, „Urlaub/2025“ … (praktisch für bestehende Foto-Archive).
 
 Systemordner wie `@eaDir` (Synology-Vorschaubilder), `#recycle` oder `$RECYCLE.BIN` werden automatisch ignoriert.
@@ -96,12 +96,12 @@ Das SMB-Passwort liegt nur in `config.json` und wird nie an Browser ausgeliefert
 
 ### HTTPS über einen Reverse-Proxy
 
-WallFrame selbst spricht nur HTTP. Für den Zugriff von außen einen Reverse-Proxy mit Zertifikat davorsetzen, z. B. **Nginx Proxy Manager**, **Traefik**, **Caddy** oder den Reverse-Proxy der Synology:
+FrameSPIRE selbst spricht nur HTTP. Für den Zugriff von außen einen Reverse-Proxy mit Zertifikat davorsetzen, z. B. **Nginx Proxy Manager**, **Traefik**, **Caddy** oder den Reverse-Proxy der Synology:
 
 - Ziel: `http://<docker-host>:8060`
 - **Websockets/Streaming**: Die Anzeige nutzt Server-Sent Events (`/api/events`). Beim Nginx Proxy Manager reicht die Standardeinstellung; bei eigener Nginx-Konfiguration `proxy_buffering off;` setzen.
 - Upload-Größe: ggf. `client_max_body_size 200M;` (Nginx).
-- Der Proxy muss `X-Forwarded-Proto` und `X-Forwarded-For` mitschicken (machen alle genannten automatisch). WallFrame vertraut diesen Angaben standardmäßig nur von Proxys aus dem lokalen/Docker-Netz (`TRUST_PROXY`). Unter „Zugang & Sicherheit“ siehst du, ob HTTPS erkannt wird.
+- Der Proxy muss `X-Forwarded-Proto` und `X-Forwarded-For` mitschicken (machen alle genannten automatisch). FrameSPIRE vertraut diesen Angaben standardmäßig nur von Proxys aus dem lokalen/Docker-Netz (`TRUST_PROXY`). Unter „Zugang & Sicherheit“ siehst du, ob HTTPS erkannt wird.
 - Port 8060 am Router **nicht** direkt freigeben – nur den Proxy (443).
 
 Beispiel Caddy:
@@ -117,7 +117,7 @@ fotos.example.de {
 - **Sender**: hessische Sender (hr1, hr2-kultur, hr3, hr4, hr-iNFO, YOU FM, HIT RADIO FFH, planet radio, 80er-Radio harmony, RADIO BOB!, Antenne Frankfurt), bundesweite (1LIVE, SWR3, BAYERN 3, N-JOY, ANTENNE BAYERN, ROCK ANTENNE, Deutschlandfunk/Kultur/Nova, bigFM, ENERGY, Klassik Radio) und moderne Webradios (egoFM, FluxFM, radioeins, sunshine live, Radio Paradise, SomaFM …). Weitere über die **Sendersuche** (radio-browser.info, z. B. „Alle aus Hessen“) oder als **eigener Stream** (MP3/AAC, auch .m3u/.pls).
 - **Bedienung**: am Widget per Touch (⏮ ⏯ ⏭, Lautstärke) oder in der Verwaltung unter **Radio** – das gilt für alle Bilderrahmen gleichzeitig. Mit ★ legst du fest, welche Sender das Widget durchschaltet.
 - **Songtitel**: wird live aus dem Stream gelesen (ICY-Metadaten), sofern der Sender ihn mitschickt.
-- **Robust**: Die Streams laufen über den WallFrame-Server (funktioniert dadurch auch unter HTTPS). Ist die hinterlegte Adresse eines Senders veraltet, holt WallFrame automatisch die aktuelle aus dem Senderverzeichnis; „Sender prüfen“ zeigt den Stand. Bricht der Stream ab, verbindet sich die Anzeige von selbst neu.
+- **Robust**: Die Streams laufen über den FrameSPIRE-Server (funktioniert dadurch auch unter HTTPS). Ist die hinterlegte Adresse eines Senders veraltet, holt FrameSPIRE automatisch die aktuelle aus dem Senderverzeichnis; „Sender prüfen“ zeigt den Stand. Bricht der Stream ab, verbindet sich die Anzeige von selbst neu.
 - **Nachtmodus**: Radio wird während der Nachtruhe stumm geschaltet (abschaltbar).
 - **Autoplay**: Browser starten Ton erst nach einer Berührung. Auf reinen Bilderrahmen deshalb freigeben – Chromium: `--autoplay-policy=no-user-gesture-required`; Fully Kiosk: *Web Content Settings → Autoplay Audio*. Sonst zeigt das Widget „Zum Abspielen tippen“.
 - Die Vorschau in der Verwaltung bleibt stumm. HLS-Streams (.m3u8) werden nicht unterstützt.
@@ -140,7 +140,7 @@ fotos.example.de {
 | `MAX_UPLOAD_MB` | `200` | Maximale Größe pro hochgeladener Datei |
 | `PUID` / `PGID` | `1000` | Besitzer neu angelegter Dateien (lokal und auf SMB-Freigaben) |
 | `HOST_PORT` | `8060` | Port auf dem Server |
-| `UPDATE_REPO` | `rhineworks-code/wallframe` | GitHub-Repo für die Update-Prüfung |
+| `UPDATE_REPO` | `rhineworks-code/FrameSPIRE` | GitHub-Repo für die Update-Prüfung |
 | `UPDATE_TOKEN` | (automatisch) | Token für den Updater, legt `update.sh` an |
 | `FACE_DETECTION` | `true` | `false` = Gesichtserkennung komplett aus (spart Speicher auf kleinen Geräten) |
 

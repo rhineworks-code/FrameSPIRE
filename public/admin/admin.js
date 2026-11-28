@@ -1,4 +1,4 @@
-// WallFrame Verwaltung – Vanilla JS, keine Build-Tools nötig.
+// FrameSPIRE Verwaltung – Vanilla JS, keine Build-Tools nötig.
 const $ = (s, r = document) => r.querySelector(s);
 const view = $('#view');
 const main = view;
@@ -475,7 +475,7 @@ function drawStorage(testHTML = '') {
   const ssw = (p, label) => `<label class="switch"><input type="checkbox" data-sbind="${p}" ${getPath(d, p) ? 'checked' : ''}> ${label}</label>`;
   view.innerHTML = `
     <div class="page-head">
-      <div><h1>Speicherort</h1><p>Wo liegen die Bilder? Jeder Unterordner wird in WallFrame zu einem eigenen Ordner.</p></div>
+      <div><h1>Speicherort</h1><p>Wo liegen die Bilder? Jeder Unterordner wird in FrameSPIRE zu einem eigenen Ordner.</p></div>
       <span class="badge ${st.ok ? 'live' : 'bad'}">${st.ok ? 'Verbunden' : 'Fehler'}</span>
     </div>
     <div class="card">
@@ -501,14 +501,14 @@ function drawStorage(testHTML = '') {
         <div class="fields">
           ${field('Server (IP oder Hostname)', sb('smb.host', 'placeholder="192.168.1.10"'))}
           ${field('Freigabe', sb('smb.share', 'placeholder="Fotos"'))}
-          ${field('Unterordner (optional)', sb('smb.path', 'placeholder="WallFrame"'), 'leer = ganze Freigabe')}
+          ${field('Unterordner (optional)', sb('smb.path', 'placeholder="FrameSPIRE"'), 'leer = ganze Freigabe')}
           ${field('Benutzername', sb('smb.username', 'autocomplete="off" placeholder="leer = Gast"'))}
           ${field('Passwort', `<input type="password" data-spass autocomplete="new-password" placeholder="${d.smb.passwordSet ? '•••••••• (unverändert)' : ''}">`,
             d.smb.passwordSet ? '<a href="#" data-action="clear-pass">Gespeichertes Passwort entfernen</a>' : '')}
           ${field('Domäne / Arbeitsgruppe', sb('smb.domain', 'placeholder="optional"'))}
           ${field('SMB-Version', `<select data-sbind="smb.version">${['3.1.1', '3.0', '2.1', '2.0', '1.0'].map((v) => `<option ${d.smb.version === v ? 'selected' : ''}>${v}</option>`).join('')}</select>`, '3.0 passt fast immer')}
         </div>
-        <p class="muted small" style="margin-top:12px">Beispiel Synology: Server <code>192.168.1.10</code>, Freigabe <code>photo</code>, Unterordner <code>WallFrame</code>. Tipp: einen eigenen NAS-Benutzer nur mit Leserechten anlegen.</p>
+        <p class="muted small" style="margin-top:12px">Beispiel Synology: Server <code>192.168.1.10</code>, Freigabe <code>photo</code>, Unterordner <code>FrameSPIRE</code>. Tipp: einen eigenen NAS-Benutzer nur mit Leserechten anlegen.</p>
         ${st.isRoot === false ? '<p class="err">Hinweis: Der Server läuft nicht als root – SMB-Einbindung ist so nicht möglich.</p>' : ''}
       ` : ''}
       ${d.mode === 'path' ? `
@@ -520,7 +520,7 @@ function drawStorage(testHTML = '') {
         <p class="muted">Die Bilder liegen im Docker-Volume unter <code>data/media/&lt;Ordner&gt;/</code>. Upload, Umbenennen und Löschen laufen über diese Oberfläche.</p>
       ` : ''}
       <div class="stack" style="margin-top:16px">
-        ${d.mode !== 'local' ? ssw('readOnly', 'Nur lesen – WallFrame lädt nichts hoch und löscht nichts (Bilder werden direkt am NAS verwaltet)') : ''}
+        ${d.mode !== 'local' ? ssw('readOnly', 'Nur lesen – FrameSPIRE lädt nichts hoch und löscht nichts (Bilder werden direkt am NAS verwaltet)') : ''}
         ${ssw('recursive', 'Unterordner einbeziehen – z. B. Ordner „Urlaub“ zeigt auch „Urlaub/2024“, „Urlaub/2025“ …')}
       </div>
       <hr>
@@ -547,7 +547,7 @@ async function renderSecurity() {
   const s = await api('GET', '/security');
   const httpsNote = s.https
     ? '<div class="note ok">🔒 Verbindung ist verschlüsselt (HTTPS). Anmelde-Cookies werden nur über HTTPS gesendet.</div>'
-    : `<div class="note warn">⚠ Diese Verbindung ist <strong>nicht</strong> verschlüsselt. Für den Zugriff aus dem Internet WallFrame nur hinter einem Reverse-Proxy mit HTTPS betreiben (z. B. Nginx Proxy Manager, Traefik, Caddy). Wird HTTPS am Proxy nicht erkannt, <code>TRUST_PROXY</code> prüfen (aktuell: <code>${esc(s.trustProxy)}</code>).</div>`;
+    : `<div class="note warn">⚠ Diese Verbindung ist <strong>nicht</strong> verschlüsselt. Für den Zugriff aus dem Internet FrameSPIRE nur hinter einem Reverse-Proxy mit HTTPS betreiben (z. B. Nginx Proxy Manager, Traefik, Caddy). Wird HTTPS am Proxy nicht erkannt, <code>TRUST_PROXY</code> prüfen (aktuell: <code>${esc(s.trustProxy)}</code>).</div>`;
   view.innerHTML = `
     <div class="page-head"><div><h1>Zugang &amp; Sicherheit</h1><p>Wer darf verwalten, wer darf die Bilder sehen?</p></div></div>
     ${httpsNote}
@@ -578,7 +578,7 @@ async function renderSecurity() {
           <div class="mode-grid" style="grid-template-columns:1fr 1fr">
             <button type="button" class="mode ${s.displayAccess === 'protected' ? 'on' : ''}" data-action="display-access" data-mode="protected">
               <div class="m-ico">🔒</div><div class="m-title">Geschützt <span class="badge">empfohlen</span></div>
-              <div class="m-desc">Nur mit Anmeldung oder über den Geräte-Link. Pflicht, wenn WallFrame aus dem Internet erreichbar ist.</div>
+              <div class="m-desc">Nur mit Anmeldung oder über den Geräte-Link. Pflicht, wenn FrameSPIRE aus dem Internet erreichbar ist.</div>
             </button>
             <button type="button" class="mode ${s.displayAccess === 'open' ? 'on' : ''}" data-action="display-access" data-mode="open">
               <div class="m-ico">🔓</div><div class="m-title">Offen</div>
@@ -806,7 +806,7 @@ async function renderSystem() {
               : u.current.sha === 'dev' ? '<div class="note">Entwicklungsversion (selbst gebaut) – Updates kommen über <code>./update.sh</code> bzw. das Image von GitHub.</div>'
               : u.available ? `<div class="note warn"><strong>⬆ Neue Version verfügbar</strong>${u.latest.behind ? ` – ${u.latest.behind} Änderung${u.latest.behind === 1 ? '' : 'en'}` : ''}
                   ${u.latest.changes?.length ? `<ul class="changes">${u.latest.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}</div>`
-              : u.latest ? '<div class="note ok">✓ WallFrame ist auf dem neuesten Stand.</div>' : ''}
+              : u.latest ? '<div class="note ok">✓ FrameSPIRE ist auf dem neuesten Stand.</div>' : ''}
           </div>
           <div class="row" style="margin-top:14px">
             <button class="btn" data-action="update-check">Nach Updates suchen</button>
@@ -815,7 +815,7 @@ async function renderSystem() {
           ${u.configured ? '' : `<p class="muted small" style="margin-top:12px">Update per Knopfdruck ist noch nicht eingerichtet. Einmal auf dem Server im Projektordner <code>./update.sh</code> ausführen – das legt das Token an und startet den Updater-Container.</p>`}
           <hr>
           <h3>Auf dem Server</h3>
-          <p class="muted small" style="margin:0">Alternativ im Projektordner: <code>./update.sh</code> – sichert die Einstellungen, holt den neuen Stand von GitHub und startet WallFrame neu.</p>
+          <p class="muted small" style="margin:0">Alternativ im Projektordner: <code>./update.sh</code> – sichert die Einstellungen, holt den neuen Stand von GitHub und startet FrameSPIRE neu.</p>
         </div>
       </div>
       <div class="cards">
@@ -840,7 +840,7 @@ async function renderSystem() {
 async function waitForRestart(oldSha) {
   const overlay = document.createElement('div');
   overlay.className = 'upd-overlay';
-  overlay.innerHTML = '<div class="box"><div class="spinner"></div><h2>Update läuft …</h2><p class="muted small" id="upd-msg">Das neue Image wird geladen. WallFrame startet danach neu – das dauert meist 1–3 Minuten.</p></div>';
+  overlay.innerHTML = '<div class="box"><div class="spinner"></div><h2>Update läuft …</h2><p class="muted small" id="upd-msg">Das neue Image wird geladen. FrameSPIRE startet danach neu – das dauert meist 1–3 Minuten.</p></div>';
   document.body.append(overlay);
   const t0 = Date.now();
   let wasDown = false;
@@ -850,7 +850,7 @@ async function waitForRestart(oldSha) {
       const h = await fetch('/healthz', { cache: 'no-store' }).then((r) => r.json());
       if (h.sha && h.sha !== oldSha) { overlay.querySelector('h2').textContent = '✓ Update fertig'; await new Promise((r) => setTimeout(r, 800)); location.reload(); return; }
       if (wasDown) { location.reload(); return; } // neu gestartet, gleiche Version
-    } catch { wasDown = true; $('#upd-msg').textContent = 'WallFrame startet neu …'; }
+    } catch { wasDown = true; $('#upd-msg').textContent = 'FrameSPIRE startet neu …'; }
   }
   overlay.querySelector('h2').textContent = 'Dauert ungewöhnlich lange';
   $('#upd-msg').innerHTML = 'Bitte auf dem Server <code>docker compose logs updater</code> prüfen oder <code>./update.sh</code> ausführen. <a href="">Seite neu laden</a>';
@@ -1216,7 +1216,7 @@ const ACTIONS = {
     rerender();
   },
   async 'update-apply'(el) {
-    if (!confirm('WallFrame jetzt aktualisieren? Die Einstellungen werden vorher gesichert; die Bilderrahmen sind kurz offline.')) return;
+    if (!confirm('FrameSPIRE jetzt aktualisieren? Die Einstellungen werden vorher gesichert; die Bilderrahmen sind kurz offline.')) return;
     el.disabled = true;
     await flush();
     const { current } = await api('GET', '/update');
@@ -1326,7 +1326,7 @@ const ACTIONS = {
     try {
       const r = await api('POST', '/storage/test', storagePayload());
       out.innerHTML = r.ok
-        ? `<div class="test-result ok">✓ Verbindung klappt – ${r.folders.length} Ordner gefunden${r.folders.length ? `: ${r.folders.slice(0, 12).map(esc).join(', ')}${r.folders.length > 12 ? ' …' : ''}` : '. Lege auf der Freigabe Unterordner an (jeder wird ein WallFrame-Ordner).'}
+        ? `<div class="test-result ok">✓ Verbindung klappt – ${r.folders.length} Ordner gefunden${r.folders.length ? `: ${r.folders.slice(0, 12).map(esc).join(', ')}${r.folders.length > 12 ? ' …' : ''}` : '. Lege auf der Freigabe Unterordner an (jeder wird ein FrameSPIRE-Ordner).'}
            ${r.writable === false ? '<br><span class="err">Kein Schreibzugriff – „Nur lesen“ aktivieren oder Rechte am NAS prüfen.</span>' : ''}</div>`
         : `<div class="test-result bad">✕ ${esc(r.error)}</div>`;
     } catch (e) { out.innerHTML = `<div class="test-result bad">✕ ${esc(e.message)}</div>`; }

@@ -17,7 +17,7 @@ async function fetchIcs(rawUrl, maxAge, force = false) {
   const f = feeds.get(url) || {};
   if (!force && f.data && Date.now() - f.t < maxAge) return { data: f.data, changed: false };
   try {
-    const headers = { 'User-Agent': 'WallFrame/0.1', 'Cache-Control': 'no-cache', Pragma: 'no-cache' };
+    const headers = { 'User-Agent': 'FrameSPIRE/0.1', 'Cache-Control': 'no-cache', Pragma: 'no-cache' };
     if (f.etag && !force) headers['If-None-Match'] = f.etag;
     if (f.lastModified && !force) headers['If-Modified-Since'] = f.lastModified;
     const r = await fetch(url, { signal: AbortSignal.timeout(15000), headers });
