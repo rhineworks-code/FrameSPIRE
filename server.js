@@ -17,6 +17,7 @@ import { getWeather, geocode } from './src/weather.js';
 import { getEvents, refreshFeeds, feedStatus } from './src/calendar.js';
 import { initFaces, faceStatus, setManualFocus, renameFolderFocus, resetAutoFocus } from './src/faces.js';
 import { thumbnail } from './src/thumbs.js';
+import * as updater from './src/updater.js';
 import {
   initRadio, allStations, stationById, favoriteStations, nowPlayingOf, searchDirectory, streamStation, checkStation,
 } from './src/radio.js';
@@ -56,6 +57,10 @@ onChange(() => clearMediaCache());
 onChange((version) => broadcast('update', { version }));
 startStorageWatchdog(touch);
 initRadio({ titleChanged: (id, title) => broadcast('radio', { id, title }) });
+updater.startUpdateChecks((s) => {
+  console.log(`[update] Neue Version verfügbar: ${s.latest.sha.slice(0, 7)} – ${s.latest.message}`);
+  broadcast('update-available', { sha: s.latest.sha });
+});
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 25_000).unref();
 
 // Zeitplan-Wächter: wechselt der aktive Ordner (Uhrzeit/Wochentag), werden alle Anzeigen benachrichtigt.
@@ -86,7 +91,7 @@ setInterval(async () => {
 // ---------------------------------------------------------------- Anzeige (Geräte-Link, Anmeldung oder offen)
 const display = express.Router();
 display.use(requireDisplay);
-app.get('/healthz', (req, res) => res.json({ ok: true, version: pkg.version }));
+app.get('/healthz', (req, res) => res.json({ ok: true, version: pkg.version, sha: updater.current.sha }));
 
 // ---------------------------------------------------------------- Anmeldung (öffentlich)
 app.use('/login', express.static(path.join(__dirname, 'public/login')));
@@ -228,7 +233,8 @@ admin.get('/status', async (req, res) => {
   const folders = await listFolders();
   const active = resolveActive(cfg, folders.map((f) => f.name));
   res.json({
-    version: pkg.version, displays: clients.size, auth: true, user: getUsername(), dataDir: DATA_DIR,
+    version: pkg.version, sha: updater.current.sha, update: updater.status().available,
+    displays: clients.size, auth: true, user: getUsername(), dataDir: DATA_DIR,
     storage: storageStatus(), readOnly: isReadOnly(),
     active: { folder: active.folder, reason: active.reason, rule: active.rule ?? null },
     folders, serverTime: new Date().toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -298,6 +304,14 @@ admin.post('/radio/check', async (req, res) => {
   for (let i = 0; i < stations.length; i += 6) results.push(...await Promise.all(stations.slice(i, i + 6).map(checkStation)));
   res.json(results);
 });
+
+// ---- Update
+admin.get('/update', (req, res) => res.json(updater.status()));
+admin.post('/update/check', async (req, res) => res.json(await updater.check()));
+admin.post('/update/apply', async (req, res) => {
+  res.json(await updater.apply());
+});
+admin.post('/backup', async (req, res) => res.json({ file: await updater.backupSettings() }));
 
 // ---- Zugang & Sicherheit
 const displayLink = (req) => `${req.protocol}://${req.host}/?key=${getDisplayKey()}`;
@@ -457,7 +471,7 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`WallFrame ${pkg.version} läuft auf Port ${PORT}`);
+  console.log(`WallFrame ${pkg.version} (${updater.current.sha.slice(0, 7)}) läuft auf Port ${PORT}`);
   console.log(`  Anzeige:    http://localhost:${PORT}/`);
   console.log(`  Verwaltung: http://localhost:${PORT}/admin/`);
   console.log(`  Daten:      ${DATA_DIR}`);

@@ -227,6 +227,17 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .eqa i:nth-child(2) { animation-delay: -.3s; } .eqa i:nth-child(3) { animation-delay: -.6s; }
 @keyframes eqa { from { height: 20%; } to { height: 100%; } }
 
+/* ------------------------------------------------------------ System & Update */
+.nav-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); margin-left: auto; box-shadow: 0 0 0 3px rgba(245,183,77,.2); }
+.nav-dot[hidden] { display: none; }
+.changes { margin: 10px 0 0; padding-left: 18px; color: var(--text); font-size: 13px; }
+.changes li { margin: 3px 0; }
+.upd-overlay { position: fixed; inset: 0; z-index: 120; background: rgba(5,7,10,.85); display: grid; place-items: center; backdrop-filter: blur(4px); }
+.upd-overlay .box { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 28px 32px; text-align: center; max-width: 420px; }
+.spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin 1s linear infinite; margin: 0 auto 14px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+code.sha { font-size: 12px; }
+
 /* ------------------------------------------------------------ Benutzer / Zugang */
 .user-box { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
 .user-box span::before { content: "● "; color: var(--ok); font-size: 10px; }

@@ -24,18 +24,36 @@ Selbst gehosteter digitaler Bilderrahmen für die Wand – läuft als Docker-Con
 - **Live**: Änderungen erscheinen sofort auf allen Anzeigen (Server-Sent Events). Fernbedienung aus der Verwaltung: weiter / zurück / neu laden.
 - **Anmeldung** mit eigener Login-Seite – geeignet für den Zugriff über HTTPS aus dem Internet (siehe unten).
 
-## Schnellstart
+## Installation
 
 ```bash
-git clone <dein-repo> wallframe && cd wallframe
-cp .env.example .env          # optional: ADMIN_PASSWORD setzen
-docker compose up -d --build
+git clone https://github.com/rhineworks-code/wallframe.git ~/wallframe
+cd ~/wallframe
+./update.sh
 ```
+
+`update.sh` legt beim ersten Mal `.env` aus `.env.example` an (eigene Einstellungen wie `HOST_PORT`, Passwort, Zeitzone – wird von Updates nie überschrieben), erzeugt das Token für den Updater, zieht das fertige Image von `ghcr.io/rhineworks-code/wallframe` und startet WallFrame.
 
 - Anzeige: `http://<server>:8060/`
 - Verwaltung: `http://<server>:8060/admin/`
 
 Beim ersten Start steht im Log ein **Einrichtungscode** (`docker logs wallframe`). Damit legst du unter `/login` Benutzername und Passwort an.
+
+## Update
+
+**Auf dem Server** im Projektordner:
+
+```bash
+./update.sh
+```
+
+Das Skript sichert die Einstellungen nach `backups/` (Konfiguration, Anmeldung, Bildausschnitte – ohne Bilder, die letzten 5 bleiben), holt den neuen Stand von GitHub, zieht das neue Image und startet neu.
+
+**Aus der Verwaltung** (System & Update): WallFrame prüft alle 6 Stunden, ob auf GitHub ein neues Image gebaut wurde, zeigt die Änderungen und markiert den Menüpunkt mit einem Punkt. „Jetzt aktualisieren“ sichert die Einstellungen und stößt den Updater-Container an (Watchtower, nur intern erreichbar, nur für WallFrame zuständig). Verwaltung und Bilderrahmen laden sich nach dem Neustart von selbst neu. Voraussetzung: `./update.sh` wurde einmal ausgeführt (legt `UPDATE_TOKEN` an).
+
+Neue Versionen entstehen automatisch: Jeder Push auf `main` baut über GitHub Actions ein Image für amd64 und arm64.
+
+**Selbst bauen** statt Image: in `docker-compose.yml` `image:` durch `build: .` ersetzen und `docker compose up -d --build`.
 
 ## Speicherort der Bilder
 
@@ -121,7 +139,9 @@ fotos.example.de {
 | `TRUST_PROXY` | `loopback, linklocal, uniquelocal` | Welchen Reverse-Proxys vertraut wird (`true`/`false`/IP-Liste) |
 | `MAX_UPLOAD_MB` | `200` | Maximale Größe pro hochgeladener Datei |
 | `PUID` / `PGID` | `1000` | Besitzer neu angelegter Dateien (lokal und auf SMB-Freigaben) |
-| `PORT` | `8060` | Port im Container |
+| `HOST_PORT` | `8060` | Port auf dem Server |
+| `UPDATE_REPO` | `rhineworks-code/wallframe` | GitHub-Repo für die Update-Prüfung |
+| `UPDATE_TOKEN` | (automatisch) | Token für den Updater, legt `update.sh` an |
 | `FACE_DETECTION` | `true` | `false` = Gesichtserkennung komplett aus (spart Speicher auf kleinen Geräten) |
 
 Die iCal-Adressen und das SMB-Passwort bleiben serverseitig und werden nie an Browser ausgeliefert.
@@ -159,6 +179,7 @@ src/
   thumbs.js            # Vorschaubilder für die Verwaltung
   radio.js             # Radio: Stream-Durchleitung, Songtitel, Senderverzeichnis
   radio-stations.js    # vorkonfigurierte Sender
+  updater.js           # Update-Prüfung (GitHub) und Update per Knopfdruck
   auth.js              # Anmeldung, Sitzungen, Geräte-Link, Sperre bei Fehlversuchen
 public/
   display/             # Vollbild-Anzeige (Diashow + Widgets)
@@ -167,10 +188,7 @@ public/
 ```
 
 Kein Build-Schritt, keine Datenbank – reines Node.js + Vanilla-JS.
-
-### Docker-Image über GitHub
-
-`.github/workflows/docker.yml` baut bei jedem Push auf `main` ein Multi-Arch-Image (amd64, arm64, armv7) und legt es in der GitHub Container Registry ab: `ghcr.io/<benutzer>/<repo>:latest`. In `docker-compose.yml` kann dann `build: .` durch `image: …` ersetzt werden.
+Einstellungen stehen in `.env` (Vorlage `.env.example`), nicht in `docker-compose.yml`.
 
 ## Ideen für die nächsten Schritte
 

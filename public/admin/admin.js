@@ -106,7 +106,7 @@ async function flush() {
 }
 
 // ------------------------------------------------------------------ Router
-const routes = { uebersicht: renderOverview, ordner: renderFolders, speicher: renderStorage, zeitplan: renderSchedule, widgets: renderWidgets, radio: renderRadio, anzeige: renderDisplay, zugang: renderSecurity };
+const routes = { uebersicht: renderOverview, ordner: renderFolders, speicher: renderStorage, zeitplan: renderSchedule, widgets: renderWidgets, radio: renderRadio, anzeige: renderDisplay, zugang: renderSecurity, system: renderSystem };
 
 async function route() {
   timers.forEach(clearInterval); timers = [];
@@ -782,6 +782,80 @@ async function saveRadioLists() {
   drawRadioLists();
 }
 
+// ------------------------------------------------------------------ System & Update
+const short = (sha) => (sha && sha !== 'dev' ? sha.slice(0, 7) : 'dev');
+const when = (d) => (d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '–');
+
+async function renderSystem() {
+  const [u, st] = await Promise.all([api('GET', '/update'), api('GET', '/status')]);
+  $('#update-dot').hidden = !u.available;
+  view.innerHTML = `
+    <div class="page-head"><div><h1>System &amp; Update</h1><p>Version, Updates und Sicherung der Einstellungen.</p></div></div>
+    <div class="cols-2">
+      <div class="cards">
+        <div class="card">
+          <h2>Update</h2>
+          <dl class="kv">
+            <dt>Installiert</dt><dd>v${esc(st.version)} · <code class="sha">${esc(short(u.current.sha))}</code>${u.current.date ? ` · ${when(u.current.date)}` : ''}</dd>
+            <dt>Neueste</dt><dd>${u.latest ? `<code class="sha">${esc(short(u.latest.sha))}</code> · ${when(u.latest.date)}` : '–'}</dd>
+            <dt>Quelle</dt><dd><a href="https://github.com/${esc(u.repo)}" target="_blank" rel="noopener">github.com/${esc(u.repo)}</a></dd>
+            <dt>Geprüft</dt><dd>${u.latest ? when(u.latest.checkedAt) : 'noch nicht'}</dd>
+          </dl>
+          <div style="margin-top:14px">
+            ${u.error ? `<div class="note warn">Prüfung fehlgeschlagen: ${esc(u.error)}</div>`
+              : u.current.sha === 'dev' ? '<div class="note">Entwicklungsversion (selbst gebaut) – Updates kommen über <code>./update.sh</code> bzw. das Image von GitHub.</div>'
+              : u.available ? `<div class="note warn"><strong>⬆ Neue Version verfügbar</strong>${u.latest.behind ? ` – ${u.latest.behind} Änderung${u.latest.behind === 1 ? '' : 'en'}` : ''}
+                  ${u.latest.changes?.length ? `<ul class="changes">${u.latest.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}</div>`
+              : u.latest ? '<div class="note ok">✓ WallFrame ist auf dem neuesten Stand.</div>' : ''}
+          </div>
+          <div class="row" style="margin-top:14px">
+            <button class="btn" data-action="update-check">Nach Updates suchen</button>
+            <button class="btn primary" data-action="update-apply" ${u.available && u.configured ? '' : 'disabled'}>Jetzt aktualisieren</button>
+          </div>
+          ${u.configured ? '' : `<p class="muted small" style="margin-top:12px">Update per Knopfdruck ist noch nicht eingerichtet. Einmal auf dem Server im Projektordner <code>./update.sh</code> ausführen – das legt das Token an und startet den Updater-Container.</p>`}
+          <hr>
+          <h3>Auf dem Server</h3>
+          <p class="muted small" style="margin:0">Alternativ im Projektordner: <code>./update.sh</code> – sichert die Einstellungen, holt den neuen Stand von GitHub und startet WallFrame neu.</p>
+        </div>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <h2>Sicherung</h2>
+          <p class="muted small">Sichert Einstellungen, Anmeldung und Bildausschnitte nach <code>data/backups/</code> (die letzten 5 bleiben erhalten). Bilder werden nicht mitgesichert – die liegen ohnehin in ihren Ordnern bzw. auf dem NAS. Vor jedem Update wird automatisch gesichert.</p>
+          <button class="btn" data-action="backup-now">Einstellungen jetzt sichern</button>
+        </div>
+        <div class="card">
+          <h2>Info</h2>
+          <dl class="kv">
+            <dt>Datenordner</dt><dd><code>${esc(st.dataDir)}</code></dd>
+            <dt>Speicherort</dt><dd>${esc(st.storage.label)}</dd>
+            <dt>Zeitzone</dt><dd>${esc(st.tz)}</dd>
+            <dt>Anzeigen</dt><dd>${st.displays} verbunden</dd>
+          </dl>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function waitForRestart(oldSha) {
+  const overlay = document.createElement('div');
+  overlay.className = 'upd-overlay';
+  overlay.innerHTML = '<div class="box"><div class="spinner"></div><h2>Update läuft …</h2><p class="muted small" id="upd-msg">Das neue Image wird geladen. WallFrame startet danach neu – das dauert meist 1–3 Minuten.</p></div>';
+  document.body.append(overlay);
+  const t0 = Date.now();
+  let wasDown = false;
+  while (Date.now() - t0 < 10 * 60e3) {
+    await new Promise((r) => setTimeout(r, 3000));
+    try {
+      const h = await fetch('/healthz', { cache: 'no-store' }).then((r) => r.json());
+      if (h.sha && h.sha !== oldSha) { overlay.querySelector('h2').textContent = '✓ Update fertig'; await new Promise((r) => setTimeout(r, 800)); location.reload(); return; }
+      if (wasDown) { location.reload(); return; } // neu gestartet, gleiche Version
+    } catch { wasDown = true; $('#upd-msg').textContent = 'WallFrame startet neu …'; }
+  }
+  overlay.querySelector('h2').textContent = 'Dauert ungewöhnlich lange';
+  $('#upd-msg').innerHTML = 'Bitte auf dem Server <code>docker compose logs updater</code> prüfen oder <code>./update.sh</code> ausführen. <a href="">Seite neu laden</a>';
+}
+
 // ------------------------------------------------------------------ Zeitplan
 const PRESETS = {
   blank: { days: [1, 2, 3, 4, 5, 6, 0], from: '00:00', to: '00:00' },
@@ -1135,6 +1209,25 @@ async function setOverride(folder) {
 }
 
 const ACTIONS = {
+  async 'update-check'(el) {
+    el.disabled = true;
+    const u = await api('POST', '/update/check');
+    toast(u.error ? `Prüfung fehlgeschlagen: ${u.error}` : u.available ? 'Neue Version verfügbar' : 'Auf dem neuesten Stand', u.error ? 'error' : 'ok');
+    rerender();
+  },
+  async 'update-apply'(el) {
+    if (!confirm('WallFrame jetzt aktualisieren? Die Einstellungen werden vorher gesichert; die Bilderrahmen sind kurz offline.')) return;
+    el.disabled = true;
+    await flush();
+    const { current } = await api('GET', '/update');
+    const r = await api('POST', '/update/apply');
+    if (r.finished) toast('Updater fertig – prüfe neue Version …');
+    waitForRestart(current.sha);
+  },
+  async 'backup-now'() {
+    const r = await api('POST', '/backup');
+    toast(r.file ? `Gesichert: ${r.file}` : 'Nichts zu sichern');
+  },
   async radio(el) { await radioControl(el.dataset.a); },
   async 'radio-select'(el) { await radioControl('select', { id: el.dataset.id }); },
   async 'radio-enable'() {
@@ -1347,6 +1440,7 @@ addEventListener('hashchange', async () => { await flush(); route(); });
   folders = st.folders;
   $('#foot-meta').textContent = `v${st.version} · ${st.tz}`;
   $('#user-name').textContent = st.user;
+  $('#update-dot').hidden = !st.update;
   $('#logout').onclick = async () => {
     await flush();
     await fetch('/api/auth/logout', { method: 'POST' });

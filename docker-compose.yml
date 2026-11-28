@@ -1,27 +1,31 @@
+# Einstellungen bitte NICHT hier, sondern in .env ändern (Vorlage: .env.example).
+# So bleiben sie bei ./update.sh erhalten.
 services:
   wallframe:
-    build: .
-    # Alternativ fertiges Image aus der GitHub Container Registry (siehe .github/workflows):
-    # image: ghcr.io/<dein-benutzer>/wallframe:latest
+    image: ghcr.io/rhineworks-code/wallframe:latest
+    # build: .             # nur zum lokalen Selbstbauen statt Image
     container_name: wallframe
     restart: unless-stopped
+    labels:
+      - com.centurylinklabs.watchtower.enable=true      # darf vom Updater aktualisiert werden
+      - com.centurylinklabs.watchtower.scope=wallframe
     ports:
-      - "8060:8060"
+      - "${HOST_PORT:-8060}:8060"
     environment:
-      TZ: Europe/Berlin
+      TZ: ${TZ:-Europe/Berlin}
       PORT: 8060
-      # Anmeldung: leer lassen = Konto beim ersten Aufruf im Browser anlegen (Code steht im Log).
-      # Alternativ fest vorgeben (mind. 10 Zeichen):
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ADMIN_USER: ${ADMIN_USER:-}
-      # Reverse-Proxy im lokalen/Docker-Netz vertrauen (HTTPS-Erkennung, echte Client-IP):
       TRUST_PROXY: ${TRUST_PROXY:-loopback, linklocal, uniquelocal}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
-      FACE_DETECTION: ${FACE_DETECTION:-true}   # false = Gesichtserkennung aus (weniger RAM)
-      PUID: ${PUID:-1000}                    # Besitzer neuer Dateien
+      FACE_DETECTION: ${FACE_DETECTION:-true}
+      PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
+      UPDATE_TOKEN: ${UPDATE_TOKEN:-}
+      UPDATE_URL: http://updater:8080
+      UPDATE_REPO: ${UPDATE_REPO:-rhineworks-code/wallframe}
     volumes:
-      - ./data:/data            # config.json + lokale Bilder (data/media/<Ordner>/)
+      - ./data:/data            # Einstellungen, Anmeldung, lokale Bilder (data/media/<Ordner>/)
       # Variante „Eigener Pfad“: NAS-Freigabe über Docker einbinden (siehe unten) …
       # - nas-fotos:/mnt/network
       # … oder einen Ordner, den der Host schon eingebunden hat:
@@ -34,6 +38,22 @@ services:
       - DAC_READ_SEARCH
     security_opt:
       - apparmor:unconfined
+
+  # Updater: zieht auf Knopfdruck in der Verwaltung das neue Image und startet WallFrame neu.
+  # Nur er hat Zugriff auf Docker; nach außen ist er nicht erreichbar (kein Port).
+  updater:
+    image: ghcr.io/nicholas-fedor/watchtower:latest
+    container_name: wallframe-updater
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --http-api-update --label-enable --scope wallframe --cleanup
+    environment:
+      WATCHTOWER_HTTP_API_TOKEN: ${UPDATE_TOKEN:-}
+      TZ: ${TZ:-Europe/Berlin}
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
+      - com.centurylinklabs.watchtower.scope=wallframe
 
 # Variante „Eigener Pfad“ mit Docker-CIFS-Volume (kein cap_add nötig):
 # volumes:

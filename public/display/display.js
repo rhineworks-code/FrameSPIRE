@@ -254,9 +254,19 @@ function checkNight() {
 setInterval(checkNight, 30 * 1000);
 
 // ------------------------------------------------------------------ Live-Verbindung
+// Nach einem Update (neue Version auf dem Server) die Seite neu laden, damit neue Dateien greifen
+let bootSha = null;
+async function checkVersion() {
+  try {
+    const { sha } = await fetch('/healthz', { cache: 'no-store' }).then((r) => r.json());
+    if (bootSha === null) bootSha = sha;
+    else if (sha && sha !== bootSha) location.reload();
+  } catch { /* Server startet gerade neu */ }
+}
+
 function connect() {
   const es = new EventSource('/api/events');
-  es.addEventListener('hello', () => { setStatus(null); load(); });
+  es.addEventListener('hello', () => { setStatus(null); load(); checkVersion(); });
   es.addEventListener('update', () => load());
   es.addEventListener('radio', (e) => radioPlayer.titleUpdate(JSON.parse(e.data)));
   es.addEventListener('calendar', () => S.widgets.forEach((w) => w.key === 'calendar' && w.refresh?.()));
@@ -301,5 +311,6 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 // Fallback, falls SSE von einem Proxy blockiert wird
 setInterval(load, 60 * 1000);
 
+checkVersion();
 load().then(connect);
 wakeLock();
