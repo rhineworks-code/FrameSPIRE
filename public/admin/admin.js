@@ -94,6 +94,10 @@ async function flush() {
   const body = {};
   for (const s of pending) body[s] = cfg[s];
   pending.clear();
+  if (body.widgets?.radio) { // Wiedergabe-Zustand gehört der Fernbedienung, nicht dem Formular
+    const { current, playing, volume, ...radio } = body.widgets.radio;
+    body.widgets = { ...body.widgets, radio };
+  }
   try {
     await api('PATCH', '/config', body);
     toast('Gespeichert');
@@ -102,7 +106,7 @@ async function flush() {
 }
 
 // ------------------------------------------------------------------ Router
-const routes = { uebersicht: renderOverview, ordner: renderFolders, speicher: renderStorage, zeitplan: renderSchedule, widgets: renderWidgets, anzeige: renderDisplay, zugang: renderSecurity };
+const routes = { uebersicht: renderOverview, ordner: renderFolders, speicher: renderStorage, zeitplan: renderSchedule, widgets: renderWidgets, radio: renderRadio, anzeige: renderDisplay, zugang: renderSecurity };
 
 async function route() {
   timers.forEach(clearInterval); timers = [];
@@ -596,6 +600,188 @@ async function renderSecurity() {
     </div>`;
 }
 
+// ------------------------------------------------------------------ Radio
+let radioCatalog = [];
+let radioChecks = {};
+let radioResults = [];
+const rLogo = (s, big = false) => s?.favicon
+  ? `<span class="r-logo${big ? ' big' : ''}" style="background-image:url('${esc(s.favicon)}');background-color:#fff"></span>`
+  : `<span class="r-logo${big ? ' big' : ''}" style="background:${esc(s?.color || '#444')};color:${lightColor(s?.color) ? '#111' : '#fff'}">${esc(s?.short || '📻')}</span>`;
+function lightColor(hex) {
+  const m = /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(hex || '');
+  return m ? (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) > 170 : false;
+}
+const checkChip = (id) => {
+  const c = radioChecks[id];
+  if (!c) return '';
+  if (c === 'pending') return '<span class="chk">prüfe …</span>';
+  if (!c.ok) return `<span class="chk bad" title="${esc(c.error)}">✕ nicht erreichbar</span>`;
+  return c.via === 'Verzeichnis' ? '<span class="chk alt" title="Bekannte Adresse veraltet – aktuelle Adresse aus dem Senderverzeichnis">✓ neue Adresse</span>' : '<span class="chk ok">✓ ok</span>';
+};
+
+async function radioControl(action, extra = {}) {
+  const r = await fetch('/api/radio/control', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
+  if (r.status === 401) return toLogin();
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  Object.assign(cfg.widgets.radio, { current: d.current, playing: d.playing, volume: d.volume });
+  drawRadioNow(d.title);
+  drawRadioLists();
+}
+
+async function renderRadio() {
+  radioCatalog = await api('GET', '/radio/catalog');
+  const r = cfg.widgets.radio;
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h1>Radio</h1><p>Läuft auf allen Bilderrahmen, auf denen das Radio-Widget aktiv ist. Bedienung hier gilt für alle.</p></div>
+      ${r.enabled ? '<span class="badge live">Widget aktiv</span>' : '<button class="btn primary" data-action="radio-enable">Radio-Widget einschalten</button>'}
+    </div>
+    <div class="cols-2">
+      <div class="cards">
+        <div class="card"><div id="radio-now"></div></div>
+        <div class="card">
+          <div class="row between"><h2 style="margin:0">Meine Senderliste</h2><button class="btn sm" data-action="radio-check">Sender prüfen</button></div>
+          <p class="muted small" style="margin:6px 0 12px">Diese Sender schaltet das Widget mit ⏮ / ⏭ durch. Reihenfolge mit ▲▼ ändern.</p>
+          <div class="r-list" id="radio-favs"></div>
+        </div>
+      </div>
+      <div class="cards">
+        <div class="card">
+          <h2>Sender suchen</h2>
+          <form class="row" data-form="radio-search">
+            <input type="search" name="q" placeholder="Name, z. B. Antenne, Lounge, Jazz …" style="flex:1">
+            <button class="btn">Suchen</button>
+          </form>
+          <div class="row" style="margin-top:8px;gap:6px">
+            <span class="muted small">Schnell:</span>
+            <button class="btn sm ghost" data-action="radio-quick" data-state="Hess">Alle aus Hessen</button>
+            <button class="btn sm ghost" data-action="radio-quick" data-tag="lofi">Lo-Fi</button>
+            <button class="btn sm ghost" data-action="radio-quick" data-tag="jazz">Jazz</button>
+            <button class="btn sm ghost" data-action="radio-quick" data-tag="chillout">Chillout</button>
+            <button class="btn sm ghost" data-action="radio-quick" data-tag="kinder">Kinder</button>
+          </div>
+          <div class="r-list" id="radio-results" style="margin-top:12px"></div>
+          <p class="muted small" style="margin-top:10px">Quelle: radio-browser.info (freies Senderverzeichnis).</p>
+          <hr>
+          <h3>Eigenen Stream hinzufügen</h3>
+          <form class="row" data-form="radio-custom">
+            <input type="text" name="name" placeholder="Name" required style="width:150px">
+            <input type="url" name="url" placeholder="https://…/stream.mp3 oder .m3u/.pls" required style="flex:1">
+            <button class="btn">Hinzufügen</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Alle Sender</h2>
+          <div id="radio-all"></div>
+        </div>
+      </div>
+    </div>`;
+  drawRadioNow();
+  drawRadioLists();
+  drawRadioResults();
+  const poll = async () => {
+    try { const n = await fetch('/api/radio/now').then((x) => x.json()); drawRadioNow(n.title); } catch { /* */ }
+  };
+  poll();
+  timers.push(setInterval(poll, 5000));
+}
+
+function drawRadioNow(title) {
+  const el = $('#radio-now');
+  if (!el) return;
+  const r = cfg.widgets.radio;
+  const st = radioCatalog.find((s) => s.id === r.current);
+  if (title !== undefined) el.dataset.title = title || '';
+  const t = el.dataset.title;
+  el.innerHTML = `
+    <div class="r-now">
+      ${rLogo(st, true)}
+      <div class="t">
+        <div class="n">${esc(st?.name || 'Kein Sender')}${r.playing ? '<span class="eqa"><i></i><i></i><i></i></span>' : ''}</div>
+        <div class="s">${r.playing ? (t ? `♪ ${esc(t)}` : esc(st?.genre || 'läuft')) : 'gestoppt'}</div>
+      </div>
+    </div>
+    <div class="r-ctrl">
+      <button class="btn" data-action="radio" data-a="prev" title="Vorheriger Sender">⏮</button>
+      <button class="btn primary play" data-action="radio" data-a="toggle">${r.playing ? '⏸' : '▶'}</button>
+      <button class="btn" data-action="radio" data-a="next" title="Nächster Sender">⏭</button>
+      <span class="spacer"></span>
+      <span class="muted small">🔈</span>
+      <input type="range" id="radio-vol" min="0" max="1" step="0.05" value="${r.volume}" style="width:160px">
+      <span class="muted small">🔊</span>
+    </div>
+    ${r.enabled ? '' : '<p class="note warn" style="margin-top:12px">Das Radio-Widget ist aus – es spielt noch nichts. Oben rechts einschalten.</p>'}`;
+  let t2;
+  $('#radio-vol').oninput = (e) => { clearTimeout(t2); t2 = setTimeout(() => radioControl('volume', { volume: Number(e.target.value) }), 250); };
+}
+
+function drawRadioLists() {
+  const r = cfg.widgets.radio;
+  const favEl = $('#radio-favs');
+  if (!favEl) return;
+  const byId = Object.fromEntries(radioCatalog.map((s) => [s.id, s]));
+  favEl.innerHTML = r.favorites.map((id, i) => byId[id]).map((s, i) => !s ? '' : `
+    <div class="r-row ${s.id === r.current ? 'current' : ''}">
+      ${rLogo(s)}
+      <div class="t"><div class="n">${esc(s.name)}</div><div class="g">${esc(s.genre || s.group)}</div></div>
+      ${checkChip(s.id)}
+      <button class="btn icon sm" data-action="radio-select" data-id="${esc(s.id)}" title="Abspielen">${s.id === r.current && r.playing ? '♪' : '▶'}</button>
+      <button class="btn icon sm ghost" data-action="radio-move" data-i="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>▲</button>
+      <button class="btn icon sm ghost" data-action="radio-move" data-i="${i}" data-dir="1" ${i === r.favorites.length - 1 ? 'disabled' : ''}>▼</button>
+      <button class="btn icon sm danger" data-action="radio-fav" data-id="${esc(s.id)}" title="Aus der Liste nehmen">✕</button>
+    </div>`).join('') || '<div class="empty-state">Noch keine Sender – unten mit ☆ hinzufügen.</div>';
+
+  const groups = [...new Set(radioCatalog.map((s) => s.group))];
+  $('#radio-all').innerHTML = groups.map((g) => `
+    <h3 style="margin-top:14px">${esc(g)}</h3>
+    <div class="r-grid">
+      ${radioCatalog.filter((s) => s.group === g).map((s) => `
+        <div class="r-row ${s.id === r.current ? 'current' : ''}">
+          ${rLogo(s)}
+          <div class="t"><div class="n">${esc(s.name)}</div><div class="g">${esc(s.genre || '')}</div></div>
+          <button class="r-star ${r.favorites.includes(s.id) ? 'on' : ''}" data-action="radio-fav" data-id="${esc(s.id)}" title="In meine Senderliste">${r.favorites.includes(s.id) ? '★' : '☆'}</button>
+          ${s.custom ? `<button class="btn icon sm danger" data-action="radio-del" data-id="${esc(s.id)}" title="Eigenen Sender löschen">🗑</button>` : ''}
+        </div>`).join('')}
+    </div>`).join('');
+}
+
+function drawRadioResults(msg) {
+  const el = $('#radio-results');
+  if (!el) return;
+  if (msg) { el.innerHTML = `<div class="muted small">${msg}</div>`; return; }
+  el.innerHTML = radioResults.slice(0, 25).map((s, i) => `
+    <div class="r-row">
+      ${rLogo({ favicon: s.favicon, short: s.name.slice(0, 3), color: '#3a4560' })}
+      <div class="t"><div class="n">${esc(s.name)}</div>
+        <div class="g">${esc([s.state || s.country, `${s.codec} ${s.bitrate ? s.bitrate + ' kbit/s' : ''}`.trim(), s.tags.join(', ')].filter(Boolean).join(' · '))}</div></div>
+      <button class="btn sm" data-action="radio-add" data-i="${i}" data-play="1">▶ Anhören</button>
+      <button class="btn sm ghost" data-action="radio-add" data-i="${i}">+ Liste</button>
+    </div>`).join('');
+}
+
+async function addCustomStation({ name, url, favicon = null }, play) {
+  const r = cfg.widgets.radio;
+  const exists = r.custom.find((s) => s.url === url);
+  const st = exists || {
+    id: `c-${uid()}`, name: name.trim().slice(0, 60), url, favicon,
+    short: name.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 3) || '📻', color: PALETTE[r.custom.length % PALETTE.length], genre: 'Eigener Sender',
+  };
+  if (!exists) r.custom.push(st);
+  if (!r.favorites.includes(st.id)) r.favorites.push(st.id);
+  await api('PATCH', '/config', { widgets: { radio: { custom: r.custom, favorites: r.favorites } } });
+  radioCatalog = await api('GET', '/radio/catalog');
+  if (play) await radioControl('select', { id: st.id });
+  drawRadioLists();
+  toast(exists ? 'Sender ist schon in der Liste' : `„${st.name}“ hinzugefügt`);
+}
+
+async function saveRadioLists() {
+  const r = cfg.widgets.radio;
+  await api('PATCH', '/config', { widgets: { radio: { favorites: r.favorites, custom: r.custom } } });
+  drawRadioLists();
+}
+
 // ------------------------------------------------------------------ Zeitplan
 const PRESETS = {
   blank: { days: [1, 2, 3, 4, 5, 6, 0], from: '00:00', to: '00:00' },
@@ -712,6 +898,13 @@ async function renderWidgets() {
             ${field('Vorhersage (Tage)', num('widgets.weather.forecastDays', 'min="0" max="6"'))}
           </div>
           <p class="muted small" style="margin-top:10px">Daten von Open-Meteo – kostenlos, kein API-Schlüssel nötig.</p>`)}
+
+        ${widgetCard('radio', '📻', 'Radio', `
+          <div class="stack">
+            ${sw('widgets.radio.showTitle', 'Aktuellen Songtitel anzeigen')}
+            ${sw('widgets.radio.stopAtNight', 'Im Nachtmodus stumm schalten')}
+          </div>
+          <p style="margin-top:12px"><a href="#/radio" class="btn sm">Sender &amp; Fernbedienung →</a></p>`)}
 
         ${widgetCard('note', '📝', 'Notiz / Text', `
           ${field('Text', `<textarea data-bind="widgets.note.text" rows="3">${v('widgets.note.text')}</textarea>`, 'Zeilenumbrüche werden übernommen.')}`)}
@@ -915,6 +1108,13 @@ view.addEventListener('submit', async (e) => {
       await api('POST', '/security/password', { current: data.current, next: data.next });
       form.reset();
       toast('Passwort geändert – andere Sitzungen wurden abgemeldet');
+    } else if (form.dataset.form === 'radio-search') {
+      drawRadioResults('Suche …');
+      radioResults = await api('GET', `/radio/search?q=${enc(data.q)}`);
+      drawRadioResults(radioResults.length ? null : 'Nichts gefunden.');
+    } else if (form.dataset.form === 'radio-custom') {
+      await addCustomStation({ name: data.name, url: data.url.trim() }, false);
+      form.reset();
     } else if (form.dataset.form === 'geo') {
       const results = await api('GET', `/geocode?q=${enc(data.q)}`);
       $('#geo-results').innerHTML = results.length
@@ -935,6 +1135,57 @@ async function setOverride(folder) {
 }
 
 const ACTIONS = {
+  async radio(el) { await radioControl(el.dataset.a); },
+  async 'radio-select'(el) { await radioControl('select', { id: el.dataset.id }); },
+  async 'radio-enable'() {
+    cfg.widgets.radio.enabled = true;
+    await api('PATCH', '/config', { widgets: { radio: { enabled: true } } });
+    toast('Radio-Widget eingeschaltet – Position unter „Widgets“');
+    rerender();
+  },
+  async 'radio-fav'(el) {
+    const r = cfg.widgets.radio;
+    const id = el.dataset.id;
+    r.favorites = r.favorites.includes(id) ? r.favorites.filter((x) => x !== id) : [...r.favorites, id];
+    await saveRadioLists();
+  },
+  async 'radio-move'(el) {
+    const f = cfg.widgets.radio.favorites;
+    const i = Number(el.dataset.i), j = i + Number(el.dataset.dir);
+    [f[i], f[j]] = [f[j], f[i]];
+    await saveRadioLists();
+  },
+  async 'radio-del'(el) {
+    const r = cfg.widgets.radio;
+    if (!confirm('Eigenen Sender löschen?')) return;
+    r.custom = r.custom.filter((s) => s.id !== el.dataset.id);
+    r.favorites = r.favorites.filter((x) => x !== el.dataset.id);
+    await saveRadioLists();
+    radioCatalog = await api('GET', '/radio/catalog');
+    drawRadioLists();
+  },
+  async 'radio-add'(el) {
+    const s = radioResults[Number(el.dataset.i)];
+    await addCustomStation({ name: s.name, url: s.url, favicon: s.favicon }, !!el.dataset.play);
+  },
+  async 'radio-quick'(el) {
+    drawRadioResults('Suche …');
+    const qs = el.dataset.state ? `state=${enc(el.dataset.state)}` : `tag=${enc(el.dataset.tag)}`;
+    radioResults = await api('GET', `/radio/search?${qs}`);
+    drawRadioResults(radioResults.length ? null : 'Nichts gefunden.');
+  },
+  async 'radio-check'(el) {
+    el.disabled = true;
+    for (const id of cfg.widgets.radio.favorites) radioChecks[id] = 'pending';
+    drawRadioLists();
+    try {
+      for (const c of await api('POST', '/radio/check', {})) radioChecks[c.id] = c;
+      const bad = Object.values(radioChecks).filter((c) => c && c !== 'pending' && !c.ok).length;
+      toast(bad ? `${bad} Sender nicht erreichbar` : 'Alle Sender erreichbar', bad ? 'error' : 'ok');
+    } catch (e) { toast(e.message, 'error'); }
+    drawRadioLists();
+    el.disabled = false;
+  },
   'focus-edit'(el) { openFocus(Number(el.dataset.i)); },
   async 'faces-reset'() {
     if (!confirm('Alle Bilder neu analysieren? Manuell gesetzte Ausschnitte bleiben erhalten.')) return;

@@ -16,6 +16,7 @@ Selbst gehosteter digitaler Bilderrahmen für die Wand – läuft als Docker-Con
     - Abos werden im einstellbaren Takt (Standard: alle 2 Minuten) geprüft; Änderungen werden sofort an alle Anzeigen geschickt. „Jetzt synchronisieren“ holt sie auf Knopfdruck.
     - Hinweis Google Kalender: Google aktualisiert die geheime iCal-Adresse selbst nur verzögert (oft 15 Min. bis mehrere Stunden). Schneller geht es nur über andere Quellen (z. B. Nextcloud/CalDAV-Export).
   - ⏳ Countdown (z. B. „36 Tage bis Weihnachten“)
+  - 📻 Internetradio (siehe unten)
   - 📝 Notiz / Text
 - **Diashow**: Überblenden, Zoom, Schieben; Ken-Burns-Effekt; Zufallsreihenfolge.
 - **Hochkant-Bilder bildschirmfüllend mit Gesichtserkennung**: Der Server erkennt Gesichter (einmalig im Hintergrund) und wählt den Bildausschnitt so, dass sie im Bild bleiben; der Ken-Burns-Zoom zoomt auf sie. Ohne Gesichter entscheidet der Bildinhalt. Würden mehrere Personen abgeschnitten, wird das Bild ganz gezeigt. Pro Bild lässt sich im Fokus-Editor (Ordner öffnen → Bild anklicken) der Mittelpunkt per Klick setzen und die Darstellung wählen: *Automatisch*, *Füllen* oder *Ganzes Bild* (komplett mit unscharfem Rand, z. B. für Bilder mit vielen Details) – das hat Vorrang vor der allgemeinen Einstellung.
@@ -93,6 +94,16 @@ fotos.example.de {
 }
 ```
 
+## Internetradio
+
+- **Sender**: hessische Sender (hr1, hr2-kultur, hr3, hr4, hr-iNFO, YOU FM, HIT RADIO FFH, planet radio, 80er-Radio harmony, RADIO BOB!, Antenne Frankfurt), bundesweite (1LIVE, SWR3, BAYERN 3, N-JOY, ANTENNE BAYERN, ROCK ANTENNE, Deutschlandfunk/Kultur/Nova, bigFM, ENERGY, Klassik Radio) und moderne Webradios (egoFM, FluxFM, radioeins, sunshine live, Radio Paradise, SomaFM …). Weitere über die **Sendersuche** (radio-browser.info, z. B. „Alle aus Hessen“) oder als **eigener Stream** (MP3/AAC, auch .m3u/.pls).
+- **Bedienung**: am Widget per Touch (⏮ ⏯ ⏭, Lautstärke) oder in der Verwaltung unter **Radio** – das gilt für alle Bilderrahmen gleichzeitig. Mit ★ legst du fest, welche Sender das Widget durchschaltet.
+- **Songtitel**: wird live aus dem Stream gelesen (ICY-Metadaten), sofern der Sender ihn mitschickt.
+- **Robust**: Die Streams laufen über den WallFrame-Server (funktioniert dadurch auch unter HTTPS). Ist die hinterlegte Adresse eines Senders veraltet, holt WallFrame automatisch die aktuelle aus dem Senderverzeichnis; „Sender prüfen“ zeigt den Stand. Bricht der Stream ab, verbindet sich die Anzeige von selbst neu.
+- **Nachtmodus**: Radio wird während der Nachtruhe stumm geschaltet (abschaltbar).
+- **Autoplay**: Browser starten Ton erst nach einer Berührung. Auf reinen Bilderrahmen deshalb freigeben – Chromium: `--autoplay-policy=no-user-gesture-required`; Fully Kiosk: *Web Content Settings → Autoplay Audio*. Sonst zeigt das Widget „Zum Abspielen tippen“.
+- Die Vorschau in der Verwaltung bleibt stumm. HLS-Streams (.m3u8) werden nicht unterstützt.
+
 ## Gesichtserkennung
 
 - Läuft lokal im Container (TensorFlow.js/WASM, SSD-MobileNet-Modell) – es werden keine Bilder ins Internet geschickt.
@@ -146,6 +157,8 @@ src/
   faces.js             # Fokuspunkte: Warteschlange, Cache, manuelle Ausschnitte
   face-worker.js       # Gesichtserkennung im eigenen Prozess
   thumbs.js            # Vorschaubilder für die Verwaltung
+  radio.js             # Radio: Stream-Durchleitung, Songtitel, Senderverzeichnis
+  radio-stations.js    # vorkonfigurierte Sender
   auth.js              # Anmeldung, Sitzungen, Geräte-Link, Sperre bei Fehlversuchen
 public/
   display/             # Vollbild-Anzeige (Diashow + Widgets)

@@ -18,6 +18,9 @@ import { getEvents, refreshFeeds, feedStatus } from './src/calendar.js';
 import { initFaces, faceStatus, setManualFocus, renameFolderFocus, resetAutoFocus } from './src/faces.js';
 import { thumbnail } from './src/thumbs.js';
 import {
+  initRadio, allStations, stationById, favoriteStations, nowPlayingOf, searchDirectory, streamStation, checkStation,
+} from './src/radio.js';
+import {
   initAuth, requireAdmin, requireDisplay, sameOrigin, securityHeaders, sessionOf, login, setup, clearSession,
   setupRequired, passwordFromEnv, getUsername, getDisplayAccess, getDisplayKey, changePassword,
   logoutAllAdmins, setDisplayAccess, regenerateDisplayKey,
@@ -52,6 +55,7 @@ function broadcast(event, data) {
 onChange(() => clearMediaCache());
 onChange((version) => broadcast('update', { version }));
 startStorageWatchdog(touch);
+initRadio({ titleChanged: (id, title) => broadcast('radio', { id, title }) });
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 25_000).unref();
 
 // Zeitplan-Wächter: wechselt der aktive Ordner (Uhrzeit/Wochentag), werden alle Anzeigen benachrichtigt.
@@ -109,12 +113,14 @@ display.get('/api/display', async (req, res) => {
   const active = resolveActive(cfg, await listFolderNames());
   const media = active.folder ? await listMedia(active.folder) : [];
   const { icsUrls, ...calendar } = cfg.widgets.calendar; // Feed-URLs bleiben serverseitig
+  const { custom, ...radioCfg } = cfg.widgets.radio;
+  const radio = { ...radioCfg, stations: favoriteStations(cfg.widgets.radio), title: nowPlayingOf(radioCfg.current) };
   res.json({
     version: getVersion(),
     active: { folder: active.folder, reason: active.reason, ruleId: active.rule?.id ?? null },
     storage: { ok: storageStatus().ok, error: storageStatus().error, mode: storageStatus().mode },
     media,
-    config: { slideshow: cfg.slideshow, display: cfg.display, widgets: { ...cfg.widgets, calendar } },
+    config: { slideshow: cfg.slideshow, display: cfg.display, widgets: { ...cfg.widgets, calendar, radio } },
   });
 });
 
@@ -130,6 +136,45 @@ display.get('/api/events', (req, res) => {
   res.write(`retry: 5000\nevent: hello\ndata: ${JSON.stringify({ version: getVersion() })}\n\n`);
   clients.add(res);
   req.on('close', () => clients.delete(res));
+});
+
+// ---- Radio (für Anzeigen und Verwaltung)
+display.get('/api/radio/stream/:id', async (req, res) => {
+  const station = stationById(getConfig().widgets.radio, req.params.id);
+  if (!station) throw new HttpError(404, 'Sender nicht gefunden');
+  await streamStation(station, req, res);
+});
+display.get('/api/radio/now', (req, res) => {
+  const r = getConfig().widgets.radio;
+  res.json({ id: r.current, playing: r.playing, title: nowPlayingOf(r.current) });
+});
+/** Bedienung vom Widget (Touch) oder aus der Verwaltung – gilt für alle Anzeigen. */
+display.post('/api/radio/control', async (req, res) => {
+  const { action, id, volume } = req.body || {};
+  const cfg = getConfig().widgets.radio;
+  const favs = favoriteStations(cfg);
+  if (action === 'select' && !stationById(cfg, id)) throw new HttpError(404, 'Sender nicht gefunden');
+  await updateConfig((c) => {
+    const r = c.widgets.radio;
+    const step = (d) => {
+      if (!favs.length) return;
+      const i = favs.findIndex((s) => s.id === r.current);
+      r.current = favs[(i + d + favs.length) % favs.length].id;
+      r.playing = true;
+    };
+    switch (action) {
+      case 'play': r.playing = true; break;
+      case 'pause': case 'stop': r.playing = false; break;
+      case 'toggle': r.playing = !r.playing; break;
+      case 'next': step(1); break;
+      case 'prev': step(-1); break;
+      case 'select': r.current = id; r.playing = true; break;
+      case 'volume': r.volume = Math.min(1, Math.max(0, Number(volume) || 0)); break;
+      default: throw new HttpError(400, 'Unbekannte Aktion');
+    }
+  });
+  const r = getConfig().widgets.radio;
+  res.json({ current: r.current, playing: r.playing, volume: r.volume, title: nowPlayingOf(r.current) });
 });
 
 display.get('/thumb/:folder/*file', async (req, res, next) => {
@@ -233,6 +278,25 @@ admin.post('/focus', async (req, res) => {
   touch();
   const item = (await listMedia(folder, { fresh: true })).find((m) => m.name === name);
   res.json({ ok: true, focus: item?.focus ?? null });
+});
+
+// ---- Radio (Verwaltung)
+admin.get('/radio/catalog', (req, res) => {
+  const r = getConfig().widgets.radio;
+  res.json(allStations(r).map(({ url, search, ...s }) => ({ ...s, hasUrl: !!url, favorite: r.favorites.includes(s.id) })));
+});
+admin.get('/radio/search', async (req, res) => {
+  const { q = '', state = '', tag = '' } = req.query;
+  if (String(q).trim().length < 2 && !state && !tag) return res.json([]);
+  res.json(await searchDirectory({ q: String(q).trim(), state: String(state), tag: String(tag) }));
+});
+admin.post('/radio/check', async (req, res) => {
+  const r = getConfig().widgets.radio;
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 40) : r.favorites;
+  const stations = ids.map((id) => stationById(r, id)).filter(Boolean);
+  const results = [];
+  for (let i = 0; i < stations.length; i += 6) results.push(...await Promise.all(stations.slice(i, i + 6).map(checkStation)));
+  res.json(results);
 });
 
 // ---- Zugang & Sicherheit

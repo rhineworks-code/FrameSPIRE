@@ -1,4 +1,5 @@
 // Widgets für die Anzeige. Jedes Widget: (element, config) => { destroy() }
+import * as radioPlayer from './radio.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -167,11 +168,72 @@ function countdown(el, c) {
   return { destroy: stop };
 }
 
+// ------------------------------------------------------------------ Radio
+function radio(el, c) {
+  el.innerHTML = `
+    <div class="r-head">
+      <span class="r-logo"></span>
+      <div class="r-info"><div class="r-name"></div><div class="r-title"><span></span></div></div>
+      <span class="r-eq"><i></i><i></i><i></i><i></i></span>
+    </div>
+    <div class="r-ctrl">
+      <button data-a="prev" aria-label="Vorheriger Sender">⏮</button>
+      <button data-a="toggle" class="r-play" aria-label="Abspielen/Pause">▶</button>
+      <button data-a="next" aria-label="Nächster Sender">⏭</button>
+      <span class="r-vol"><button data-a="vol-" aria-label="Leiser">−</button><span class="r-bar"><i></i></span><button data-a="vol+" aria-label="Lauter">+</button></span>
+    </div>
+    <div class="r-hint" hidden>Zum Abspielen tippen</div>`;
+  const $ = (s) => el.querySelector(s);
+  let vol = 0.6;
+  let volTimer;
+  let volPending = false; // eigene Änderung unterwegs → nicht vom Server-Stand überschreiben lassen
+
+  const unsub = radioPlayer.subscribe((s) => {
+    const st = s.station;
+    const playing = !!s.cfg?.playing;
+    if (!volPending) vol = s.cfg?.volume ?? vol;
+    const logo = $('.r-logo');
+    logo.textContent = st?.favicon ? '' : (st?.short || '📻');
+    logo.style.background = st?.favicon ? `center/cover no-repeat url("${st.favicon}") #fff` : (st?.color || '#444');
+    logo.style.color = textOn(st?.color);
+    $('.r-name').textContent = st ? st.name : 'Radio';
+    const title = c.showTitle !== false && s.title ? s.title : (st?.genre || '');
+    const t = $('.r-title span');
+    if (t.textContent !== title) {
+      t.textContent = title;
+      t.parentElement.classList.toggle('scroll', t.scrollWidth > t.parentElement.clientWidth + 4);
+    }
+    $('.r-play').textContent = playing ? '⏸' : '▶';
+    el.dataset.status = s.night && s.cfg?.stopAtNight && playing ? 'night' : playing ? s.status : 'idle';
+    $('.r-hint').hidden = s.status !== 'blocked';
+    $('.r-bar i').style.width = `${Math.round(vol * 100)}%`;
+  });
+
+  el.addEventListener('click', (e) => {
+    const a = e.target.closest('button')?.dataset.a;
+    radioPlayer.unlock();
+    if (!a) return;
+    if (a === 'vol+' || a === 'vol-') {
+      vol = Math.min(1, Math.max(0, Math.round((vol + (a === 'vol+' ? 0.1 : -0.1)) * 10) / 10));
+      $('.r-bar i').style.width = `${Math.round(vol * 100)}%`;
+      volPending = true;
+      clearTimeout(volTimer);
+      volTimer = setTimeout(async () => {
+        await radioPlayer.control('volume', { volume: vol });
+        volPending = false;
+      }, 250);
+      return;
+    }
+    radioPlayer.control(a);
+  });
+  return { destroy: unsub };
+}
+
 // ------------------------------------------------------------------ Notiz
 function note(el, c) {
   el.textContent = c.text || '';
   return { destroy() {} };
 }
 
-export const WIDGETS = { clock, weather, calendar, countdown, note };
-export const WIDGET_ORDER = ['clock', 'weather', 'calendar', 'countdown', 'note'];
+export const WIDGETS = { clock, weather, calendar, countdown, note, radio };
+export const WIDGET_ORDER = ['clock', 'weather', 'calendar', 'countdown', 'radio', 'note'];

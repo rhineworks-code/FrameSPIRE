@@ -200,6 +200,33 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .fe-img.full .fe-crop { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; outline-color: transparent; border-style: dashed; }
 .fe-img.full .fe-dot { display: none; }
 
+/* ------------------------------------------------------------ Radio */
+.r-logo { flex: none; width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; font-size: 11.5px; letter-spacing: -.02em; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.12); background-size: cover; background-position: center; }
+.r-logo.big { width: 64px; height: 64px; border-radius: 14px; font-size: 18px; }
+.r-now { display: flex; gap: 16px; align-items: center; }
+.r-now .t { min-width: 0; flex: 1; }
+.r-now .n { font-size: 20px; font-weight: 650; }
+.r-now .s { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-ctrl { display: flex; gap: 8px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+.r-ctrl .play { width: 48px; height: 48px; border-radius: 50%; font-size: 18px; padding: 0; }
+.r-list { display: flex; flex-direction: column; gap: 6px; }
+.r-row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.r-row.current { border-color: var(--accent); }
+.r-row .t { min-width: 0; flex: 1; }
+.r-row .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-row .g { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+.r-star { background: none; border: 0; cursor: pointer; font-size: 18px; color: var(--muted); padding: 2px 6px; }
+.r-star.on { color: #ffd36a; }
+.chk { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 99px; white-space: nowrap; }
+.chk.ok { background: rgba(60,207,142,.14); color: var(--ok); }
+.chk.alt { background: rgba(245,183,77,.14); color: var(--warn); }
+.chk.bad { background: rgba(242,98,107,.14); color: var(--danger); }
+.eqa { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; margin-left: 6px; }
+.eqa i { width: 3px; background: var(--ok); border-radius: 1px; animation: eqa .9s ease-in-out infinite alternate; }
+.eqa i:nth-child(2) { animation-delay: -.3s; } .eqa i:nth-child(3) { animation-delay: -.6s; }
+@keyframes eqa { from { height: 20%; } to { height: 100%; } }
+
 /* ------------------------------------------------------------ Benutzer / Zugang */
 .user-box { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
 .user-box span::before { content: "● "; color: var(--ok); font-size: 10px; }

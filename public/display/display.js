@@ -1,4 +1,5 @@
 import { WIDGETS, WIDGET_ORDER } from './widgets.js';
+import * as radioPlayer from './radio.js';
 
 const $ = (s) => document.querySelector(s);
 const stage = $('#stage');
@@ -23,6 +24,13 @@ async function load() {
 }
 
 function apply(d) {
+  // Radio-Zustand (Sender, Play/Pause, Lautstärke, Titel) ändert sich oft – das soll keine Widgets neu aufbauen
+  const r = d.config.widgets.radio;
+  if (r) {
+    radioPlayer.sync(r);
+    const { current, playing, volume, title, ...stable } = r;
+    d = { ...d, config: { ...d.config, widgets: { ...d.config.widgets, radio: stable } } };
+  }
   S.storage = d.storage;
   S.focus = Object.fromEntries(d.media.filter((m) => m.focus).map((m) => [m.name, m.focus])); // aktualisiert sich laufend
   refocusCurrent();
@@ -241,6 +249,7 @@ function checkNight() {
     on = f < t ? m >= f && m < t : m >= f || m < t;
   }
   $('#night').style.opacity = on ? String(n.dim ?? 0.85) : '0';
+  radioPlayer.setNight(on);
 }
 setInterval(checkNight, 30 * 1000);
 
@@ -249,6 +258,7 @@ function connect() {
   const es = new EventSource('/api/events');
   es.addEventListener('hello', () => { setStatus(null); load(); });
   es.addEventListener('update', () => load());
+  es.addEventListener('radio', (e) => radioPlayer.titleUpdate(JSON.parse(e.data)));
   es.addEventListener('calendar', () => S.widgets.forEach((w) => w.key === 'calendar' && w.refresh?.()));
   es.addEventListener('command', (e) => {
     const { action } = JSON.parse(e.data);

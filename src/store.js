@@ -36,6 +36,14 @@ export const DEFAULT_CONFIG = {
     calendar: { enabled: true, position: 'top-left', size: 'm', showMonth: true, daysAhead: 7, maxEvents: 6, refreshMinutes: 2, icsUrls: [], localEvents: [] },
     countdown: { enabled: false, position: 'bottom-right', size: 'm', items: [] },
     note: { enabled: false, position: 'bottom-center', size: 'm', text: 'Willkommen zu Hause!' },
+    radio: {
+      enabled: false, position: 'bottom-center', size: 'm',
+      favorites: ['hr3', 'ffh', 'youfm', 'bob', 'hr1', 'planet', 'swr3', '1live', 'dlf', 'egofm'],
+      custom: [],          // eigene Sender { id, name, url, short, color, favicon }
+      current: 'hr3', playing: false, volume: 0.6,
+      stopAtNight: true,   // im Nachtmodus stumm
+      showTitle: true,     // aktuellen Songtitel zeigen
+    },
   },
   display: {
     theme: 'glass',            // glass | minimal | solid

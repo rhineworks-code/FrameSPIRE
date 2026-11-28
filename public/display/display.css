@@ -116,6 +116,38 @@ body.show-cursor { cursor: default; }
 .w-countdown .item + .item { margin-top: .35em; }
 .w-countdown .num { font-size: 2em; font-weight: 300; font-variant-numeric: tabular-nums; min-width: 1.4em; text-align: right; }
 
+/* Radio */
+.w-radio { pointer-events: auto; min-width: 17em; max-width: 26em; cursor: default; }
+.w-radio .r-head { display: flex; align-items: center; gap: .7em; }
+.w-radio .r-logo { flex: none; width: 2.6em; height: 2.6em; border-radius: .7em; display: grid; place-items: center; font-weight: 800; font-size: .9em; letter-spacing: -.02em; box-shadow: 0 0 0 1px rgba(255,255,255,.18); overflow: hidden; }
+.w-radio .r-info { min-width: 0; flex: 1; }
+.w-radio .r-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.w-radio .r-title { font-size: .8em; opacity: .75; white-space: nowrap; overflow: hidden; }
+.w-radio .r-title span { display: inline-block; }
+.w-radio .r-title.scroll span { padding-left: 100%; animation: r-marquee 14s linear infinite; }
+@keyframes r-marquee { to { transform: translateX(-100%); } }
+.w-radio .r-eq { display: flex; align-items: flex-end; gap: .12em; height: 1.1em; flex: none; opacity: 0; transition: opacity .4s; }
+.w-radio .r-eq i { width: .2em; background: currentColor; border-radius: .1em; height: 30%; }
+.w-radio[data-status="playing"] .r-eq { opacity: .9; }
+.w-radio[data-status="playing"] .r-eq i { animation: r-eq 1s ease-in-out infinite alternate; }
+.w-radio .r-eq i:nth-child(2) { animation-delay: -.4s !important; }
+.w-radio .r-eq i:nth-child(3) { animation-delay: -.7s !important; }
+.w-radio .r-eq i:nth-child(4) { animation-delay: -.2s !important; }
+@keyframes r-eq { from { height: 20%; } to { height: 100%; } }
+.w-radio[data-status="loading"] .r-logo { animation: r-pulse 1.2s ease-in-out infinite; }
+.w-radio[data-status="error"] .r-title span::before { content: "⚠ Verbindung wird wiederhergestellt … "; }
+.w-radio[data-status="night"] .r-title span::before { content: "🌙 Nachtruhe · "; }
+@keyframes r-pulse { 50% { opacity: .45; } }
+.w-radio .r-ctrl { display: flex; align-items: center; gap: .35em; margin-top: .7em; }
+.w-radio button { font: inherit; color: inherit; background: rgba(255,255,255,.12); border: 0; border-radius: 99px; width: 2.1em; height: 2.1em; display: grid; place-items: center; cursor: pointer; font-size: .9em; padding: 0; }
+.w-radio button:active { background: rgba(255,255,255,.3); }
+.w-radio .r-play { width: 2.6em; height: 2.6em; font-size: 1em; background: rgba(255,255,255,.9); color: #111; }
+.w-radio .r-vol { display: flex; align-items: center; gap: .35em; margin-left: auto; }
+.w-radio .r-vol button { width: 1.8em; height: 1.8em; }
+.w-radio .r-bar { width: 3.6em; height: .3em; border-radius: 9px; background: rgba(255,255,255,.2); overflow: hidden; }
+.w-radio .r-bar i { display: block; height: 100%; background: currentColor; }
+.w-radio .r-hint { margin-top: .6em; font-size: .8em; text-align: center; padding: .4em; border-radius: .6em; background: rgba(255,255,255,.15); animation: r-pulse 2s infinite; }
+
 /* Notiz */
 .w-note { font-size: calc(var(--u) * 2.4 * var(--ws)); font-weight: 300; white-space: pre-line; text-align: center; max-width: 60vw; }
 
