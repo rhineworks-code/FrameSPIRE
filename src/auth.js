@@ -280,6 +280,11 @@ export function requireDisplay(req, res, next) {
   loginRedirect(req, res);
 }
 
+/** Darf diese Anfrage die Anzeige sehen? (für WebSocket-Verbindungen ohne Express-Antwort) */
+export function canViewDisplay(req) {
+  return auth.displayAccess === 'open' || !!sessionOf(req, null);
+}
+
 /** CSRF-Schutz: Änderungen nur von der eigenen Seite (Origin/Referer muss passen). */
 export function sameOrigin(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();

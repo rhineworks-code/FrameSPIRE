@@ -99,7 +99,7 @@ Das SMB-Passwort liegt nur in `config.json` und wird nie an Browser ausgeliefert
 FrameSPIRE selbst spricht nur HTTP. Für den Zugriff von außen einen Reverse-Proxy mit Zertifikat davorsetzen, z. B. **Nginx Proxy Manager**, **Traefik**, **Caddy** oder den Reverse-Proxy der Synology:
 
 - Ziel: `http://<docker-host>:8060`
-- **Websockets/Streaming**: Die Anzeige nutzt Server-Sent Events (`/api/events`). Beim Nginx Proxy Manager reicht die Standardeinstellung; bei eigener Nginx-Konfiguration `proxy_buffering off;` setzen.
+- **WebSockets/Streaming**: Die Anzeige nutzt WebSockets (`/api/ws`, Rückfall: Server-Sent Events `/api/events`). Beim Nginx Proxy Manager „Websockets Support“ einschalten; bei eigener Nginx-Konfiguration `proxy_buffering off;` und die üblichen `Upgrade`-Header setzen.
 - Upload-Größe: ggf. `client_max_body_size 200M;` (Nginx).
 - Der Proxy muss `X-Forwarded-Proto` und `X-Forwarded-For` mitschicken (machen alle genannten automatisch). FrameSPIRE vertraut diesen Angaben standardmäßig nur von Proxys aus dem lokalen/Docker-Netz (`TRUST_PROXY`). Unter „Zugang & Sicherheit“ siehst du, ob HTTPS erkannt wird.
 - Port 8060 am Router **nicht** direkt freigeben – nur den Proxy (443).
@@ -121,6 +121,8 @@ fotos.example.de {
 - **Nachtmodus**: Radio wird während der Nachtruhe stumm geschaltet (abschaltbar).
 - **Autoplay**: Browser starten Ton erst nach einer Berührung. Auf reinen Bilderrahmen deshalb freigeben – Chromium: `--autoplay-policy=no-user-gesture-required`; Fully Kiosk: *Web Content Settings → Autoplay Audio*. Sonst zeigt das Widget „Zum Abspielen tippen“.
 - Die Vorschau in der Verwaltung bleibt stumm. HLS-Streams (.m3u8) werden nicht unterstützt.
+- **Stabilität**: Pro Sender gibt es nur eine Verbindung vom Server, egal wie viele Bilderrahmen zuhören. Hängt ein Stream, baut FrameSPIRE ihn nach 15 s neu auf; die Anzeige startet selbst neu, wenn die Wiedergabe stockt. Unter **Radio → Verbindungen** steht, was gerade verbunden ist und welche Fehler zuletzt auftraten (auch im Log: `docker logs framespire | grep radio`).
+- **Live-Verbindung per WebSocket**: Damit bleibt im Browser Platz für den Radiostream (Browser erlauben über HTTP nur 6 gleichzeitige Verbindungen pro Server). Hinter **Nginx Proxy Manager** beim Proxy-Host **„Websockets Support“** einschalten (am besten auch HTTP/2); sonst fällt FrameSPIRE automatisch auf das ältere Verfahren zurück.
 
 ## Gesichtserkennung
 
