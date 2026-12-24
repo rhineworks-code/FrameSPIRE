@@ -260,3 +260,39 @@ code.sha { font-size: 12px; }
 .test-result.bad { background: rgba(242,98,107,.1); border: 1px solid rgba(242,98,107,.35); }
 .badge.bad { background: rgba(242,98,107,.14); color: var(--danger); border-color: rgba(242,98,107,.35); }
 code { background: var(--bg); border: 1px solid var(--line); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
+
+/* ------------------------------------------------------------ Tablet & Touch: nichts darf überlappen */
+/* Mobile Browser/Kiosk-Apps vergrößern Text sonst eigenmächtig („Font Boosting“) */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* Spalten dürfen schmaler werden als ihr Inhalt – der bricht dann um, statt über die Nachbarspalte zu laufen */
+.cols-2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.cols-2 > *, .cards > *, .overview > *, .card, .stack > *, .fields > * { min-width: 0; }
+.card { overflow: hidden; }
+/* Senderzeilen: Knöpfe rutschen bei Platzmangel in eine zweite Zeile */
+.r-row { flex-wrap: wrap; }
+.r-row .t { flex: 1 1 140px; }
+.r-row > .btn, .r-row > .chk, .r-row > .r-star { flex: none; }
+.r-ctrl input[type=range] { max-width: 100%; flex: 1 1 120px; }
+.copy-row { flex-wrap: wrap; }
+.copy-row input { flex: 1 1 220px; }
+/* Mittlere Breiten (Tablet quer mit großer Schrift, kleine Tablets): einspaltig, schmalere Navigation */
+@media (max-width: 1180px) {
+  body { grid-template-columns: 200px 1fr; }
+  main { padding: 22px 22px 60px; }
+  .cols-2 { grid-template-columns: 1fr; }
+  .overview { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  body { grid-template-columns: 1fr; }
+}
+/* Touch: größere Tippflächen */
+@media (pointer: coarse) {
+  .btn { min-height: 40px; }
+  .btn.sm { min-height: 36px; }
+  .btn.icon { min-width: 38px; }
+  .chip { padding: 8px 0; width: 42px; }
+  .switch input { width: 42px; height: 24px; }
+  .switch input::after { width: 20px; height: 20px; }
+  .switch input:checked::after { left: 20px; }
+  .pos-picker { grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 24px); }
+}

@@ -1,4 +1,5 @@
 import express from 'express';
+import { WebSocketServer } from 'ws';
 import multer from 'multer';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -19,10 +20,10 @@ import { initFaces, faceStatus, setManualFocus, renameFolderFocus, resetAutoFocu
 import { thumbnail } from './src/thumbs.js';
 import * as updater from './src/updater.js';
 import {
-  initRadio, allStations, stationById, favoriteStations, nowPlayingOf, searchDirectory, streamStation, checkStation,
+  initRadio, allStations, stationById, favoriteStations, nowPlayingOf, searchDirectory, streamStation, checkStation, radioStatus,
 } from './src/radio.js';
 import {
-  initAuth, requireAdmin, requireDisplay, sameOrigin, securityHeaders, sessionOf, login, setup, clearSession,
+  initAuth, requireAdmin, requireDisplay, canViewDisplay, sameOrigin, securityHeaders, sessionOf, login, setup, clearSession,
   setupRequired, passwordFromEnv, getUsername, getDisplayAccess, getDisplayKey, changePassword,
   logoutAllAdmins, setDisplayAccess, regenerateDisplayKey,
 } from './src/auth.js';
@@ -48,11 +49,17 @@ app.use(express.json({ limit: '1mb' }));
 app.use(sameOrigin);
 
 // ---------------------------------------------------------------- Live-Updates (SSE)
-const clients = new Set();
+// Anzeigen verbinden sich per WebSocket (zählt nicht zur 6-Verbindungen-Grenze des Browsers);
+// Server-Sent Events bleiben als Rückfall, falls ein Proxy keine WebSockets durchlässt.
+const clients = new Set();     // SSE
+const sockets = new Set();     // WebSocket
 function broadcast(event, data) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of clients) res.write(msg);
+  const json = JSON.stringify({ event, data });
+  for (const ws of sockets) if (ws.readyState === 1) ws.send(json);
 }
+const displayCount = () => clients.size + sockets.size;
 onChange(() => clearMediaCache());
 onChange((version) => broadcast('update', { version }));
 startStorageWatchdog(touch);
@@ -61,7 +68,10 @@ updater.startUpdateChecks((s) => {
   console.log(`[update] Neue Version verfügbar: ${s.latest.sha.slice(0, 7)} – ${s.latest.message}`);
   broadcast('update-available', { sha: s.latest.sha });
 });
-setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 25_000).unref();
+setInterval(() => {
+  for (const res of clients) res.write(': ping\n\n');
+  for (const ws of sockets) { if (ws.alive === false) { ws.terminate(); continue; } ws.alive = false; ws.ping(); }
+}, 25_000).unref();
 
 // Zeitplan-Wächter: wechselt der aktive Ordner (Uhrzeit/Wochentag), werden alle Anzeigen benachrichtigt.
 let lastActive;
@@ -147,7 +157,7 @@ display.get('/api/events', (req, res) => {
 display.get('/api/radio/stream/:id', async (req, res) => {
   const station = stationById(getConfig().widgets.radio, req.params.id);
   if (!station) throw new HttpError(404, 'Sender nicht gefunden');
-  await streamStation(station, req, res);
+  await streamStation(station, req, res, String(req.query.c || '').slice(0, 40));
 });
 display.get('/api/radio/now', (req, res) => {
   const r = getConfig().widgets.radio;
@@ -234,7 +244,7 @@ admin.get('/status', async (req, res) => {
   const active = resolveActive(cfg, folders.map((f) => f.name));
   res.json({
     version: pkg.version, sha: updater.current.sha, update: updater.status().available,
-    displays: clients.size, auth: true, user: getUsername(), dataDir: DATA_DIR,
+    displays: displayCount(), auth: true, user: getUsername(), dataDir: DATA_DIR,
     storage: storageStatus(), readOnly: isReadOnly(),
     active: { folder: active.folder, reason: active.reason, rule: active.rule ?? null },
     folders, serverTime: new Date().toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -254,7 +264,7 @@ admin.post('/command', (req, res) => {
   const action = req.body?.action;
   if (!['next', 'prev', 'reload'].includes(action)) throw new HttpError(400, 'Unbekannter Befehl');
   broadcast('command', { action });
-  res.json({ ok: true, displays: clients.size });
+  res.json({ ok: true, displays: displayCount() });
 });
 
 admin.get('/calendar/status', (req, res) => res.json(feedStatus(getConfig().widgets.calendar)));
@@ -296,6 +306,7 @@ admin.get('/radio/search', async (req, res) => {
   if (String(q).trim().length < 2 && !state && !tag) return res.json([]);
   res.json(await searchDirectory({ q: String(q).trim(), state: String(state), tag: String(tag) }));
 });
+admin.get('/radio/status', (req, res) => res.json(radioStatus()));
 admin.post('/radio/check', async (req, res) => {
   const r = getConfig().widgets.radio;
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 40) : r.favorites;
@@ -470,10 +481,30 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: message || 'Interner Fehler' });
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`FrameSPIRE ${pkg.version} (${updater.current.sha.slice(0, 7)}) läuft auf Port ${PORT}`);
   console.log(`  Anzeige:    http://localhost:${PORT}/`);
   console.log(`  Verwaltung: http://localhost:${PORT}/admin/`);
   console.log(`  Daten:      ${DATA_DIR}`);
   console.log(`  Bilder:     ${storageStatus().label}${storageStatus().ok ? '' : ' – FEHLER: ' + storageStatus().error}`);
+});
+
+// ---------------------------------------------------------------- WebSocket für Live-Updates der Anzeigen
+const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url, 'http://x');
+  const origin = req.headers.origin;
+  const host = req.headers['x-forwarded-host'] || req.headers.host;
+  if (url.pathname !== '/api/ws' || !canViewDisplay(req) || (origin && new URL(origin).host !== String(host).split(',')[0].trim())) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+    return socket.destroy();
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    ws.alive = true;
+    ws.on('pong', () => { ws.alive = true; });
+    ws.on('close', () => sockets.delete(ws));
+    ws.on('error', () => sockets.delete(ws));
+    sockets.add(ws);
+    ws.send(JSON.stringify({ event: 'hello', data: { version: getVersion() } }));
+  });
 });

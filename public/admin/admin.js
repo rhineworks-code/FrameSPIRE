@@ -641,6 +641,10 @@ async function renderRadio() {
       <div class="cards">
         <div class="card"><div id="radio-now"></div></div>
         <div class="card">
+          <div class="row between"><h2 style="margin:0">Verbindungen</h2><span class="muted small">aktualisiert sich alle 5 s</span></div>
+          <div id="radio-diag" class="small" style="margin-top:10px"></div>
+        </div>
+        <div class="card">
           <div class="row between"><h2 style="margin:0">Meine Senderliste</h2><button class="btn sm" data-action="radio-check">Sender prüfen</button></div>
           <p class="muted small" style="margin:6px 0 12px">Diese Sender schaltet das Widget mit ⏮ / ⏭ durch. Reihenfolge mit ▲▼ ändern.</p>
           <div class="r-list" id="radio-favs"></div>
@@ -682,6 +686,7 @@ async function renderRadio() {
   drawRadioResults();
   const poll = async () => {
     try { const n = await fetch('/api/radio/now').then((x) => x.json()); drawRadioNow(n.title); } catch { /* */ }
+    try { drawRadioDiag(await api('GET', '/radio/status')); } catch { /* */ }
   };
   poll();
   timers.push(setInterval(poll, 5000));
@@ -714,6 +719,21 @@ function drawRadioNow(title) {
     ${r.enabled ? '' : '<p class="note warn" style="margin-top:12px">Das Radio-Widget ist aus – es spielt noch nichts. Oben rechts einschalten.</p>'}`;
   let t2;
   $('#radio-vol').oninput = (e) => { clearTimeout(t2); t2 = setTimeout(() => radioControl('volume', { volume: Number(e.target.value) }), 250); };
+}
+
+function drawRadioDiag(d) {
+  const el = $('#radio-diag');
+  if (!el) return;
+  const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `vor ${s} s` : s < 3600 ? `vor ${Math.round(s / 60)} min` : new Date(t).toLocaleTimeString('de-DE'); };
+  const conns = d.connections.length
+    ? d.connections.map((c) => `<div class="r-row" style="padding:6px 10px"><div class="t"><div class="n">${esc(c.station)}</div>
+        <div class="g">${c.connecting ? 'verbindet …' : `${c.listeners} Gerät${c.listeners === 1 ? '' : 'e'} · ${esc(c.type || '')}${c.kbit ? ` · ${c.kbit} kbit/s` : ''} · seit ${ago(c.since)}`}</div></div>
+        ${c.connecting ? '<span class="chk">…</span>' : Date.now() - c.lastData < 6000 ? '<span class="chk ok">● läuft</span>' : '<span class="chk alt">stockt</span>'}</div>`).join('')
+    : '<div class="muted">Gerade keine Verbindung zu einem Sender.</div>';
+  const ev = d.events.length
+    ? `<div style="margin-top:10px;display:flex;flex-direction:column;gap:3px">${d.events.slice(0, 8).map((e) => `<div class="${e.level === 'warn' ? 'err' : 'muted'}">${new Date(e.at).toLocaleTimeString('de-DE')} · ${esc(e.station)}: ${esc(e.text)}</div>`).join('')}</div>`
+    : '';
+  el.innerHTML = conns + ev;
 }
 
 function drawRadioLists() {

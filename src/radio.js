@@ -121,7 +121,7 @@ async function directoryLookup(station) {
 async function openStation(station, headers) {
   const cached = resolved.get(station.id);
   const candidates = [];
-  if (cached && Date.now() - cached.at < RESOLVE_TTL) candidates.push(cached);
+  if (cached && Date.now() - cached.at < (cached.via === 'Verzeichnis' ? 30 * 60e3 : RESOLVE_TTL)) candidates.push(cached);
   if (station.url && cached?.url !== station.url) candidates.push({ url: station.url, via: 'direkt' });
   const errors = [];
   for (const c of candidates) {
@@ -188,35 +188,127 @@ const cleanTitle = (t, station) => {
   return s;
 };
 
-/** Express-Handler: reicht den Stream des Senders an den Browser durch. */
-export async function streamStation(station, req, res) {
-  let upstream;
-  try {
-    upstream = await openStation(station, { 'Icy-MetaData': '1' });
-  } catch (e) {
-    console.warn(`[radio] ${station.name}: ${e.message}`);
-    return res.status(502).json({ error: `${station.name} ist gerade nicht erreichbar: ${e.message}` });
-  }
-  const metaint = Number(upstream.headers['icy-metaint']) || 0;
-  res.set({
-    'Content-Type': (upstream.headers['content-type'] || 'audio/mpeg').split(';')[0],
-    'Cache-Control': 'no-store',
-    'X-Accel-Buffering': 'no',
-  });
-  const close = () => upstream.destroy();
-  req.on('close', close);
-  upstream.on('error', () => res.end());
-  let body = upstream;
-  if (metaint > 0) {
-    body = upstream.pipe(new IcyStrip(metaint, (raw) => {
+// ------------------------------------------------------------------ Verteiler (eine Verbindung pro Sender)
+// Egal wie viele Bilderrahmen, Tabs oder Bildschirmschoner zuhören: zum Sender gibt es nur EINE Verbindung.
+// Viele parallele Verbindungen von derselben IP sperren manche Sender (z. B. ARD-Streams) sonst irgendwann.
+const hubs = new Map();          // Sender-ID → Hub
+const clientsById = new Map();   // Geräte-/Seiten-ID → laufende Antwort (eine Wiedergabe pro Seite)
+const events = [];               // letzte Ereignisse für die Diagnose
+const STALL_MS = 15_000;         // so lange ohne Daten → Verbindung neu aufbauen
+const IDLE_MS = 8_000;           // Verbindung nach dem letzten Hörer noch kurz offen halten (schneller Wiederstart)
+const MAX_BUFFER = 4 * 1024 * 1024;
+const SHAREABLE = /^audio\/(mpeg|mp3|aac|aacp|x-aac)$/i; // Formate, bei denen man mitten im Strom einsteigen kann
+
+function logEvent(station, text, level = 'info') {
+  events.unshift({ at: Date.now(), station: station?.name || '–', text, level });
+  events.length = Math.min(events.length, 30);
+  (level === 'warn' ? console.warn : console.log)(`[radio] ${station?.name || ''}: ${text}`);
+}
+
+function killHub(h, why) {
+  if (h.dead) return;
+  h.dead = true;
+  clearTimeout(h.idleTimer);
+  if (hubs.get(h.station.id) === h) hubs.delete(h.station.id);
+  h.request?.destroy();
+  h.upstream?.destroy();
+  for (const c of h.clients) c.end();
+  h.clients.clear();
+  if (why) logEvent(h.station, `Verbindung beendet (${why})`, why.startsWith('keine Hörer') ? 'info' : 'warn');
+}
+
+function openHub(station, { register = true } = {}) {
+  const h = { station, clients: new Set(), dead: false, type: null, upstream: null, opened: Date.now(), lastData: Date.now(), bytes: 0, exclusive: false };
+  if (register) hubs.set(station.id, h);
+  h.ready = (async () => {
+    const up = await openStation(station, { 'Icy-MetaData': '1' });
+    if (h.dead) { up.destroy(); throw new Error('abgebrochen'); }
+    h.upstream = up;
+    h.type = (up.headers['content-type'] || 'audio/mpeg').split(';')[0].trim();
+    h.exclusive = !SHAREABLE.test(h.type);
+    const metaint = Number(up.headers['icy-metaint']) || 0;
+    const body = metaint > 0 ? up.pipe(new IcyStrip(metaint, (raw) => {
       const title = cleanTitle(raw, station);
       if (title !== (nowPlaying.get(station.id)?.title ?? null)) {
         nowPlaying.set(station.id, { title, at: Date.now() });
         onTitle(station.id, title);
       }
-    }));
+    })) : up;
+    body.on('data', (chunk) => {
+      h.lastData = Date.now();
+      h.bytes += chunk.length;
+      for (const c of h.clients) {
+        if (c.writableLength > MAX_BUFFER) { c.destroy(); continue; } // Gerät liest nicht mehr mit
+        c.write(chunk);
+      }
+    });
+    body.on('end', () => killHub(h, 'Sender hat den Stream beendet'));
+    body.on('error', (e) => killHub(h, e.message));
+    up.on('error', (e) => killHub(h, e.message));
+    up.on('close', () => killHub(h, 'Verbindung zum Sender getrennt'));
+    logEvent(station, `verbunden (${h.type}${metaint ? ', mit Songtitel' : ''})`);
+  })();
+  h.ready.catch((e) => { if (!h.dead) { logEvent(station, `nicht erreichbar: ${e.message}`, 'warn'); killHub(h); } });
+  return h;
+}
+
+function releaseClient(h, res) {
+  h.clients.delete(res);
+  if (!h.clients.size && !h.dead) {
+    clearTimeout(h.idleTimer);
+    h.idleTimer = setTimeout(() => !h.clients.size && killHub(h, 'keine Hörer mehr'), IDLE_MS);
   }
-  body.pipe(res);
+}
+
+// Hängende Verbindungen erkennen (Sender schickt nichts mehr) → schließen, die Anzeigen verbinden sich neu
+setInterval(() => {
+  for (const h of hubs.values()) if (h.upstream && Date.now() - h.lastData > STALL_MS) killHub(h, `seit ${STALL_MS / 1000} s keine Daten`);
+}, 5000).unref();
+
+/** Express-Handler: reicht den Stream des Senders an den Browser durch. */
+export async function streamStation(station, req, res, clientId) {
+  // Schließt die Seite die Verbindung, solange noch verbunden wird, darf nichts offen bleiben
+  let closed = false;
+  let hub = null;
+  res.on('close', () => { closed = true; if (hub) releaseClient(hub, res); if (clientsById.get(clientId) === res) clientsById.delete(clientId); });
+
+  // Eine Wiedergabe pro Seite: eine ältere Verbindung derselben Seite beenden
+  if (clientId) {
+    const prev = clientsById.get(clientId);
+    if (prev && prev !== res) prev.end();
+    clientsById.set(clientId, res);
+  }
+
+  let h = hubs.get(station.id);
+  if (!h || h.dead) h = openHub(station);
+  try {
+    await h.ready;
+  } catch (e) {
+    if (closed) return;
+    return res.status(502).json({ error: `${station.name} ist gerade nicht erreichbar: ${e.message}` });
+  }
+  // Formate, bei denen man nicht mittendrin einsteigen kann (z. B. Ogg): eigene Verbindung
+  if (h.exclusive && h.clients.size) {
+    h = openHub(station, { register: false });
+    try { await h.ready; } catch (e) { if (!closed) res.status(502).json({ error: e.message }); return; }
+  }
+  if (closed || h.dead) return;
+  hub = h;
+  clearTimeout(h.idleTimer);
+  res.writeHead(200, { 'Content-Type': h.type || 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+  h.clients.add(res);
+}
+
+/** Für die Diagnose in der Verwaltung. */
+export function radioStatus() {
+  return {
+    connections: [...hubs.values()].filter((h) => !h.dead).map((h) => ({
+      station: h.station.name, listeners: h.clients.size, type: h.type, since: h.opened,
+      kbit: h.upstream ? Math.round((h.bytes * 8) / Math.max(1, Date.now() - h.opened)) : null,
+      lastData: h.lastData, connecting: !h.upstream,
+    })),
+    events: events.slice(0, 15),
+  };
 }
 
 /** Prüft Sender (für die Verwaltung): erreichbar? über welche Adresse? */

@@ -264,18 +264,40 @@ async function checkVersion() {
   } catch { /* Server startet gerade neu */ }
 }
 
+function handleEvent(event, data) {
+  if (event === 'hello') { setStatus(null); load(); checkVersion(); }
+  else if (event === 'update') load();
+  else if (event === 'radio') radioPlayer.titleUpdate(data);
+  else if (event === 'calendar') S.widgets.forEach((w) => w.key === 'calendar' && w.refresh?.());
+  else if (event === 'command') {
+    if (data.action === 'next') next(1);
+    else if (data.action === 'prev') next(-1);
+    else if (data.action === 'reload') location.reload();
+  }
+}
+
+// Live-Verbindung: WebSocket (belegt keinen der 6 Verbindungsplätze, die der Browser pro Server hat –
+// die braucht der Radiostream). Lässt ein Proxy keine WebSockets durch → Rückfall auf Server-Sent Events.
+let wsFailures = 0;
 function connect() {
+  if (!('WebSocket' in window) || wsFailures >= 3) return connectSSE();
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/ws`);
+  let opened = false;
+  ws.onopen = () => { opened = true; wsFailures = 0; };
+  ws.onmessage = (e) => { try { const m = JSON.parse(e.data); handleEvent(m.event, m.data); } catch { /* */ } };
+  ws.onclose = () => {
+    if (!opened) wsFailures++;
+    setStatus('Verbindung unterbrochen – versuche erneut …');
+    setTimeout(connect, opened ? 2000 : 1000);
+  };
+}
+
+function connectSSE() {
+  console.warn('[anzeige] WebSocket nicht möglich – nutze Server-Sent Events');
   const es = new EventSource('/api/events');
-  es.addEventListener('hello', () => { setStatus(null); load(); checkVersion(); });
-  es.addEventListener('update', () => load());
-  es.addEventListener('radio', (e) => radioPlayer.titleUpdate(JSON.parse(e.data)));
-  es.addEventListener('calendar', () => S.widgets.forEach((w) => w.key === 'calendar' && w.refresh?.()));
-  es.addEventListener('command', (e) => {
-    const { action } = JSON.parse(e.data);
-    if (action === 'next') next(1);
-    else if (action === 'prev') next(-1);
-    else if (action === 'reload') location.reload();
-  });
+  for (const ev of ['hello', 'update', 'radio', 'calendar', 'command']) {
+    es.addEventListener(ev, (e) => { let d = {}; try { d = JSON.parse(e.data); } catch { /* */ } handleEvent(ev, d); });
+  }
   es.onerror = () => setStatus('Verbindung unterbrochen – versuche erneut …');
 }
 
